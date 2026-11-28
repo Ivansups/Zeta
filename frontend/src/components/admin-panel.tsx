@@ -173,7 +173,9 @@ export function AdminPanel(): React.JSX.Element {
   async function createInvitation(subgroup: Subgroup): Promise<void> {
     try {
       const adminGroupId =
-        currentUser?.role === "admin" ? selectedGroupId ?? undefined : undefined;
+        currentUser?.role === "admin"
+        ? selectedGroupId ?? currentUser?.group_id ?? undefined
+        : undefined;
       const invite = await api.createStudentInvite(subgroup, adminGroupId);
       setInvitations((current) =>
         current.map((item) =>
@@ -333,6 +335,9 @@ export function AdminPanel(): React.JSX.Element {
   }
 
   const isAdmin = currentUser?.role === "admin";
+  // The panel always works in one group context: an explicitly selected admin
+  // group, otherwise the user's own group (admins have one after creating it).
+  const activeGroupId = selectedGroupId ?? currentUser?.group_id ?? null;
 
   return (
     <div>
@@ -424,7 +429,7 @@ export function AdminPanel(): React.JSX.Element {
         <div id="all-groups-panel" role="tabpanel" aria-labelledby="all-groups-tab">
           <AllGroupsCard
             groups={adminGroups}
-            activeGroupId={selectedGroupId || currentUser?.group_id || null}
+            activeGroupId={activeGroupId}
             onSelectGroup={handleSelectGroup}
             onSetElder={handleSetElder}
           />
@@ -453,7 +458,7 @@ export function AdminPanel(): React.JSX.Element {
           role="tabpanel"
           aria-labelledby="invites-tab"
         >
-          {isAdmin && !selectedGroupId ? (
+          {isAdmin && !activeGroupId ? (
             <p className="kanban-empty">
               Приглашения создаются в контексте группы. Выберите группу во вкладке
               «Все группы».

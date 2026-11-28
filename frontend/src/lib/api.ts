@@ -185,9 +185,25 @@ async function refreshSession(): Promise<boolean> {
   return refreshInFlight;
 }
 
+function redirectToLogin(): void {
+  if (
+    typeof window !== "undefined" &&
+    !window.location.pathname.startsWith("/login")
+  ) {
+    // Full reload after the session is gone: it drops stale client caches.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    window.location.href = "/login";
+  }
+}
+
 /**
  * Fetch with a single transparent token refresh on 401.
- * When the refresh token is gone the user is sent back to the login page.
+ *
+ * Several widgets call `/auth/me` at the same moment, so on a cold start they
+ * all get 401. They must share one refresh: `refreshInFlight` guarantees that,
+ * and waiting on it (rather than starting a second refresh per caller) means
+ * exactly one renewal per burst. If the retry still fails after a successful
+ * refresh, the session is genuinely gone and we stop retrying.
  */
 async function request(url: string, init?: RequestInit): Promise<Response> {
   const response = await fetch(url, init);
@@ -196,18 +212,15 @@ async function request(url: string, init?: RequestInit): Promise<Response> {
   }
 
   if (!(await refreshSession())) {
-    if (
-      typeof window !== "undefined" &&
-      !window.location.pathname.startsWith("/login")
-    ) {
-      // Full reload after the session is gone: it drops stale client caches.
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.href = "/login";
-    }
+    redirectToLogin();
     return response;
   }
 
-  return fetch(url, init);
+  const retried = await fetch(url, init);
+  if (retried.status === 401) {
+    redirectToLogin();
+  }
+  return retried;
 }
 
 async function handleResponse<T>(res: Response): Promise<T> {

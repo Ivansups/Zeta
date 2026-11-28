@@ -1,6 +1,14 @@
 "use client";
 
-import { BookOpen, ChevronRight, FileSpreadsheet, Plus, Sparkles } from "lucide-react";
+import {
+  BookOpen,
+  ChevronRight,
+  FileSpreadsheet,
+  Pencil,
+  Plus,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
@@ -165,7 +173,9 @@ export function ScheduleDashboard(): React.JSX.Element {
 
       setWeekPairs(weekPairs_);
       setHomeworks(homeworkList);
-      setGroupName(weekPairs_[0]?.group_name ?? "");
+      // The group name comes from the user's profile: an empty week has no
+      // pairs to read it from, which used to show "Группа не выбрана".
+      setGroupName(user.group_name || weekPairs_[0]?.group_name || "");
       setLoaded(true);
 
       const requestedLesson = new URLSearchParams(window.location.search).get("lesson");
@@ -375,7 +385,11 @@ export function ScheduleDashboard(): React.JSX.Element {
 
   async function handleDeletePairFromCard(lesson: Lesson): Promise<void> {
     if (!window.confirm(`Удалить пару «${lesson.subject}»?`)) return;
-    await handleDeletePair(lesson.id);
+    try {
+      await handleDeletePair(lesson.id);
+    } catch {
+      setSavedMessage("Не удалось удалить пару");
+    }
   }
 
   async function handleImportComplete(): Promise<void> {
@@ -701,6 +715,28 @@ export function ScheduleDashboard(): React.JSX.Element {
                       <small>{lesson.location}</small>
                       {lesson.homework ? (
                         <BookOpen size={14} strokeWidth={1.8} aria-label="Есть домашнее задание" />
+                      ) : null}
+                      {canManage ? (
+                        <div className="week-lesson-actions">
+                          <button
+                            type="button"
+                            className="icon-button"
+                            onClick={() => handleEditPair(lesson)}
+                            aria-label={`Редактировать пару ${lesson.subject}`}
+                            title="Редактировать пару"
+                          >
+                            <Pencil size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-button"
+                            onClick={() => void handleDeletePairFromCard(lesson)}
+                            aria-label={`Удалить пару ${lesson.subject}`}
+                            title="Удалить пару"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
                       ) : null}
                     </article>
                   ))
