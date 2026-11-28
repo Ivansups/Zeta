@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Integer,
@@ -92,7 +93,27 @@ class SchedulePair(Base):
             "pair_number",
             "week_parity",
             "subgroup",
-            "subject",
             name="uq_schedule_pair_slot",
+        ),
+        CheckConstraint(
+            "day_of_week IN ('Понедельник', 'Вторник', 'Среда', 'Четверг', "
+            "'Пятница', 'Суббота', 'Воскресенье')",
+            name="day_of_week",
+        ),
+        CheckConstraint(
+            "start_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'",
+            name="start_time",
+        ),
+        CheckConstraint(
+            "end_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'",
+            name="end_time",
+        ),
+        CheckConstraint(
+            "week_parity IN ('both', 'numerator', 'denominator')",
+            name="week_parity",
+        ),
+        CheckConstraint(
+            "lesson_type IN ('lecture', 'practice', 'lab', 'seminar', 'other')",
+            name="lesson_type",
         ),
     )

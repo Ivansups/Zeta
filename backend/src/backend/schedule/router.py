@@ -7,6 +7,7 @@ from typing import Annotated
 
 import openpyxl
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.auth.dependencies import RequireHelper
@@ -123,7 +124,13 @@ async def import_schedule_workbook(
         ) from err
 
     storage_service = ScheduleStorageService(session=session)
-    stats = await storage_service.save_parsed_schedule(parse_result.lessons)
+    try:
+        stats = await storage_service.save_parsed_schedule(parse_result.lessons)
+    except ValueError as err:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(err),
+        ) from err
 
     return ScheduleImportResponse(
         status="ok",
@@ -211,7 +218,14 @@ async def create_schedule_pair(
     await assert_can_manage_group_schedule(current_user, target_group_id, session)
 
     storage_service = ScheduleStorageService(session=session)
-    pair = await storage_service.create_pair(group_id=target_group_id, data=data)
+    try:
+        pair = await storage_service.create_pair(group_id=target_group_id, data=data)
+    except IntegrityError as err:
+        await session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Пара на этот слот уже существует",
+        ) from err
     # Ensure group relation is loaded for response
     loaded_pair = await storage_service.get_pair(pair.id)
     return _map_pair_to_read(loaded_pair or pair)
@@ -235,7 +249,14 @@ async def update_schedule_pair(
 
     await assert_can_manage_group_schedule(current_user, pair.group_id, session)
 
-    updated = await storage_service.update_pair(pair=pair, data=data)
+    try:
+        updated = await storage_service.update_pair(pair=pair, data=data)
+    except IntegrityError as err:
+        await session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Пара на этот слот уже существует",
+        ) from err
     return _map_pair_to_read(updated)
 
 

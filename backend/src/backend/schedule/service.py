@@ -10,6 +10,7 @@ from sqlalchemy.orm import selectinload
 from backend.auth.models import Group
 from backend.schedule.db_models import SchedulePair
 from backend.schedule.models import ParsedLesson, WeekParity
+from backend.schedule.normalization import normalize_day_of_week, normalize_time
 from backend.schedule.schemas import SchedulePairCreate, SchedulePairUpdate
 
 
@@ -79,9 +80,10 @@ class ScheduleStorageService:
                     if isinstance(item.week_parity, WeekParity)
                     else str(item.week_parity)
                 )
+                day_of_week = normalize_day_of_week(item.day_of_week)
                 slot_key = (
                     group.id,
-                    item.day_of_week.strip(),
+                    day_of_week,
                     item.pair_number,
                     parity_val,
                     item.subgroup,
@@ -99,10 +101,10 @@ class ScheduleStorageService:
                 pair = SchedulePair(
                     group_id=group.id,
                     subgroup=item.subgroup,
-                    day_of_week=item.day_of_week.strip(),
+                    day_of_week=day_of_week,
                     pair_number=item.pair_number,
-                    start_time=item.start_time.strip(),
-                    end_time=item.end_time.strip(),
+                    start_time=normalize_time(item.start_time),
+                    end_time=normalize_time(item.end_time),
                     week_parity=parity_val,
                     subject=item.subject.strip(),
                     subject_id=item.subject_id,
@@ -183,10 +185,10 @@ class ScheduleStorageService:
         pair = SchedulePair(
             group_id=group_id,
             subgroup=data.subgroup,
-            day_of_week=data.day_of_week.strip(),
+            day_of_week=normalize_day_of_week(data.day_of_week),
             pair_number=data.pair_number,
-            start_time=data.start_time.strip(),
-            end_time=data.end_time.strip(),
+            start_time=normalize_time(data.start_time),
+            end_time=normalize_time(data.end_time),
             week_parity=data.week_parity.lower(),
             subject=data.subject.strip(),
             subject_id=data.subject_id,
@@ -217,13 +219,13 @@ class ScheduleStorageService:
     ) -> SchedulePair:
         """Apply partial updates to an existing timetable pair."""
         if data.day_of_week is not None:
-            pair.day_of_week = data.day_of_week.strip()
+            pair.day_of_week = normalize_day_of_week(data.day_of_week)
         if data.pair_number is not None:
             pair.pair_number = data.pair_number
         if data.start_time is not None:
-            pair.start_time = data.start_time.strip()
+            pair.start_time = normalize_time(data.start_time)
         if data.end_time is not None:
-            pair.end_time = data.end_time.strip()
+            pair.end_time = normalize_time(data.end_time)
         if data.week_parity is not None:
             pair.week_parity = data.week_parity.lower()
         if data.subgroup is not None or "subgroup" in data.model_fields_set:

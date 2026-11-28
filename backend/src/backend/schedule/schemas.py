@@ -3,7 +3,9 @@
 import uuid
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from backend.schedule.normalization import normalize_day_of_week, normalize_time
 
 
 class SchedulePairCreate(BaseModel):
@@ -26,6 +28,26 @@ class SchedulePairCreate(BaseModel):
     lesson_type: str = "other"
     notes: list[str] = Field(default_factory=list)
 
+    @field_validator("day_of_week")
+    @classmethod
+    def _normalize_day(cls, value: str) -> str:
+        return normalize_day_of_week(value)
+
+    @field_validator("start_time", "end_time")
+    @classmethod
+    def _normalize_time(cls, value: str) -> str:
+        return normalize_time(value)
+
+    @field_validator("week_parity")
+    @classmethod
+    def _normalize_parity(cls, value: str) -> str:
+        allowed = {"both", "numerator", "denominator"}
+        normalized = value.strip().lower()
+        if normalized not in allowed:
+            msg = f"Некорректная чётность недели: {value!r}"
+            raise ValueError(msg)
+        return normalized
+
 
 class SchedulePairUpdate(BaseModel):
     """Payload to partially update an existing timetable slot."""
@@ -45,6 +67,28 @@ class SchedulePairUpdate(BaseModel):
     is_online: bool | None = None
     lesson_type: str | None = None
     notes: list[str] | None = None
+
+    @field_validator("day_of_week")
+    @classmethod
+    def _normalize_day(cls, value: str | None) -> str | None:
+        return normalize_day_of_week(value) if value is not None else None
+
+    @field_validator("start_time", "end_time")
+    @classmethod
+    def _normalize_time(cls, value: str | None) -> str | None:
+        return normalize_time(value) if value is not None else None
+
+    @field_validator("week_parity")
+    @classmethod
+    def _normalize_parity(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        allowed = {"both", "numerator", "denominator"}
+        normalized = value.strip().lower()
+        if normalized not in allowed:
+            msg = f"Некорректная чётность недели: {value!r}"
+            raise ValueError(msg)
+        return normalized
 
 
 class SchedulePairRead(BaseModel):
