@@ -121,17 +121,52 @@ export function mapApiHomeworkToItem(hw: ApiHomeworkItem): HomeworkItem {
 
 let onUnauthorizedHandler: (() => void) | null = null;
 
+/** Backend returns the refresh token in the body only for this client type. */
+const MOBILE_CLIENT_HEADER = { "X-Client-Type": "mobile" } as const;
+
+async function refreshSession(): Promise<boolean> {
+  const refreshToken = await tokenStorage.getRefreshToken();
+  if (!refreshToken) {
+    return false;
+  }
+
+  const response = await fetch(`${getApiBaseUrl()}/auth/refresh`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...MOBILE_CLIENT_HEADER,
+      "x-refresh-token": refreshToken,
+    },
+  }).catch(() => null);
+
+  if (!response || !response.ok) {
+    return false;
+  }
+
+  const data = (await response.json()) as ApiTokenResponse;
+  await tokenStorage.setTokens(
+    data.access_token,
+    data.refresh_token ?? undefined,
+  );
+  return true;
+}
+
 export const api = {
   setUnauthorizedHandler(handler: (() => void) | null): void {
     onUnauthorizedHandler = handler;
   },
 
-  async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  async request<T>(
+    endpoint: string,
+    options: RequestInit = {},
+    allowRefresh = true,
+  ): Promise<T> {
     const baseUrl = getApiBaseUrl();
     const token = await tokenStorage.getAccessToken();
 
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
+      ...MOBILE_CLIENT_HEADER,
       ...(options.headers as Record<string, string> | undefined),
     };
 
@@ -145,6 +180,13 @@ export const api = {
     });
 
     if (response.status === 401) {
+      // Rotate the refresh token once, then replay the original request.
+      if (allowRefresh && !endpoint.startsWith("/auth/refresh")) {
+        if (await refreshSession()) {
+          return this.request<T>(endpoint, options, false);
+        }
+      }
+
       await tokenStorage.clearTokens();
       if (onUnauthorizedHandler) {
         onUnauthorizedHandler();
@@ -167,7 +209,10 @@ export const api = {
       const tokenResponse = await this.request<ApiTokenResponse>("/auth/dev-login", {
         method: "POST",
       });
-      await tokenStorage.setTokens(tokenResponse.access_token);
+      await tokenStorage.setTokens(
+        tokenResponse.access_token,
+        tokenResponse.refresh_token ?? undefined,
+      );
       const user = mapApiUserToUser(tokenResponse.user);
       await tokenStorage.setCachedUser(user);
       return user;

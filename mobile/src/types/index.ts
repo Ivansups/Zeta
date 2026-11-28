@@ -77,6 +77,8 @@ export interface ApiUserResponse {
 export interface ApiTokenResponse {
   access_token: string;
   token_type?: string;
+  /** Present for X-Client-Type: mobile — the app keeps it in the secure store. */
+  refresh_token?: string | null;
   user: ApiUserResponse;
 }
 
