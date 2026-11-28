@@ -199,3 +199,30 @@ async def test_cross_group_helper_can_manage_homework_in_linked_group() -> None:
     assert hw.title == "ДЗ от хелпера потока"
     mock_session.add.assert_called_once()
     mock_session.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_list_group_helpers_rejects_outsider() -> None:
+    service = AuthService(session=AsyncMock())
+    outsider = _user(RoleEnum.STUDENT.value, group_id=uuid.uuid4())
+
+    with pytest.raises(PermissionError):
+        await service.list_group_helpers(actor=outsider, group_id=uuid.uuid4())
+
+
+@pytest.mark.asyncio
+async def test_add_group_helper_rejects_admin_target() -> None:
+    admin_actor = _user(RoleEnum.ADMIN.value)
+    admin_target = _user(RoleEnum.ADMIN.value)
+
+    mock_session = AsyncMock()
+    target_res = MagicMock()
+    target_res.scalar_one_or_none.return_value = admin_target
+    mock_session.execute.return_value = target_res
+
+    service = AuthService(session=mock_session)
+
+    with pytest.raises(ValueError):
+        await service.add_group_helper(
+            actor=admin_actor, group_id=uuid.uuid4(), user_id=admin_target.id
+        )
