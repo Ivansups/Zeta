@@ -1,9 +1,9 @@
 """Pydantic schemas for schedule API responses."""
 
 import uuid
-from typing import Any
+from typing import Any, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from backend.schedule.normalization import normalize_day_of_week, normalize_time
 
@@ -48,6 +48,16 @@ class SchedulePairCreate(BaseModel):
             raise ValueError(msg)
         return normalized
 
+    @model_validator(mode="after")
+    def _validate_time_order(self) -> Self:
+        if self.start_time and self.end_time and self.start_time >= self.end_time:
+            msg = (
+                f"Время начала ({self.start_time}) должно быть "
+                f"раньше времени окончания ({self.end_time})"
+            )
+            raise ValueError(msg)
+        return self
+
 
 class SchedulePairUpdate(BaseModel):
     """Payload to partially update an existing timetable slot."""
@@ -89,6 +99,16 @@ class SchedulePairUpdate(BaseModel):
             msg = f"Некорректная чётность недели: {value!r}"
             raise ValueError(msg)
         return normalized
+
+    @model_validator(mode="after")
+    def _validate_time_order(self) -> Self:
+        if self.start_time and self.end_time and self.start_time >= self.end_time:
+            msg = (
+                f"Время начала ({self.start_time}) должно быть "
+                f"раньше времени окончания ({self.end_time})"
+            )
+            raise ValueError(msg)
+        return self
 
 
 class SchedulePairRead(BaseModel):

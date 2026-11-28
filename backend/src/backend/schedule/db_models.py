@@ -109,6 +109,10 @@ class SchedulePair(Base):
             name="end_time",
         ),
         CheckConstraint(
+            "start_time < end_time",
+            name="schedule_pairs_time_order",
+        ),
+        CheckConstraint(
             "week_parity IN ('both', 'numerator', 'denominator')",
             name="week_parity",
         ),

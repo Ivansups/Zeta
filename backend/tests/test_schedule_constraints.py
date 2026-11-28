@@ -29,6 +29,7 @@ async def _insert_pair(
     subject: str = "Матан",
     day_of_week: str = "Понедельник",
     start_time: str = "09:30",
+    end_time: str = "11:00",
 ) -> None:
     await session.execute(
         text(
@@ -39,7 +40,7 @@ async def _insert_pair(
                 lesson_type, created_at, updated_at
             ) VALUES (
                 :id, :group_id, 1, :day, 1,
-                :start_time, '11:00', 'both', :subject, false,
+                :start_time, :end_time, 'both', :subject, false,
                 'other', now(), now()
             )
             """
@@ -49,6 +50,7 @@ async def _insert_pair(
             "group_id": group_id,
             "day": day_of_week,
             "start_time": start_time,
+            "end_time": end_time,
             "subject": subject,
         },
     )
@@ -81,6 +83,16 @@ async def test_schedule_pair_rejects_unpadded_time(db_session: AsyncSession) -> 
 
     with pytest.raises(IntegrityError):
         await _insert_pair(db_session, group_id, start_time="9:30")
+    await db_session.rollback()
+
+
+async def test_schedule_pair_rejects_inverted_time_range(
+    db_session: AsyncSession,
+) -> None:
+    group_id = await _insert_group(db_session)
+
+    with pytest.raises(IntegrityError):
+        await _insert_pair(db_session, group_id, start_time="11:00", end_time="09:30")
     await db_session.rollback()
 
 
