@@ -53,6 +53,7 @@ from backend.auth.security import (
 from backend.auth.service import AuthService
 from backend.config import Settings
 from backend.db.session import get_session
+from backend.retention.service import RetentionService
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -416,6 +417,17 @@ async def update_user_role(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(err)
         ) from err
     return UserResponse.model_validate(user)
+
+
+@router.post("/admin/retention/cleanup")
+async def run_retention_cleanup(
+    current_user: RequireAdmin,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    audit_retention_days: int = 180,
+) -> dict[str, int]:
+    """Run retention cleanup job to purge expired data and archive old logs."""
+    service = RetentionService(session=session)
+    return await service.run_cleanup(audit_retention_days=audit_retention_days)
 
 
 @router.post("/groups", response_model=GroupResponse)
