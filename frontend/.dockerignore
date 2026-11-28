@@ -3,3 +3,9 @@ node_modules
 .swc
 .git
 *.tsbuildinfo
+# Tests never ship to the runtime image; skip them in the build context too
+**/*.test.ts
+**/*.test.tsx
+**/__tests__/
+**/__mocks__/
+coverage/
