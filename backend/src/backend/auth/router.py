@@ -57,8 +57,43 @@ from backend.db.session import get_session
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-def _is_cookie_secure(settings: Settings) -> bool:
-    return settings.environment.strip().lower() == "production"
+def _is_cookie_secure(request: Request) -> bool:
+    """Trust the actual request scheme instead of a stringly-typed env flag."""
+    forwarded_proto = request.headers.get("x-forwarded-proto", "")
+    scheme = forwarded_proto.split(",")[0].strip() or request.url.scheme
+    return scheme == "https"
+
+
+def _refresh_token_for_body(raw_refresh: str, x_client_type: str | None) -> str | None:
+    """Expose the refresh token only to clients that cannot keep cookies."""
+    if (x_client_type or "").strip().lower() == "mobile":
+        return raw_refresh
+    return None
+
+
+def _resolve_invite_group_id(
+    current_user: User, requested: uuid.UUID | None
+) -> uuid.UUID:
+    """Pick the invite target group and enforce ownership for elders."""
+    if current_user.role == RoleEnum.ADMIN.value:
+        target = requested or current_user.group_id
+        if target is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Администратору нужно указать group_id для инвайта",
+            )
+        return target
+    if requested is not None and requested != current_user.group_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Нельзя создать инвайт для чужой группы",
+        )
+    if current_user.group_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="У старосты нет привязанной группы",  # noqa: RUF001
+        )
+    return current_user.group_id
 
 
 def _set_auth_cookies(
@@ -104,6 +139,7 @@ async def login_telegram_widget(
     response: Response,
     service: Annotated[AuthService, Depends(get_auth_service)],
     settings: Annotated[Settings, Depends(get_settings)],
+    x_client_type: Annotated[str | None, Header(alias="X-Client-Type")] = None,
 ) -> TokenResponse:
     try:
         raw_dict = payload.model_dump()
@@ -153,11 +189,12 @@ async def login_telegram_widget(
         access_token=access_token,
         refresh_token=raw_refresh,
         refresh_days=settings.refresh_token_expire_days,
-        secure=_is_cookie_secure(settings),
+        secure=_is_cookie_secure(request),
     )
 
     return TokenResponse(
         access_token=access_token,
+        refresh_token=_refresh_token_for_body(raw_refresh, x_client_type),
         user=UserResponse.model_validate(user),
     )
 
@@ -169,6 +206,7 @@ async def login_telegram_webapp(
     response: Response,
     service: Annotated[AuthService, Depends(get_auth_service)],
     settings: Annotated[Settings, Depends(get_settings)],
+    x_client_type: Annotated[str | None, Header(alias="X-Client-Type")] = None,
 ) -> TokenResponse:
     try:
         user_data = validate_telegram_webapp_init_data(
@@ -217,11 +255,12 @@ async def login_telegram_webapp(
         access_token=access_token,
         refresh_token=raw_refresh,
         refresh_days=settings.refresh_token_expire_days,
-        secure=_is_cookie_secure(settings),
+        secure=_is_cookie_secure(request),
     )
 
     return TokenResponse(
         access_token=access_token,
+        refresh_token=_refresh_token_for_body(raw_refresh, x_client_type),
         user=UserResponse.model_validate(user),
     )
 
@@ -255,10 +294,13 @@ async def login_dev(
         access_token=access_token,
         refresh_token=raw_refresh,
         refresh_days=settings.refresh_token_expire_days,
-        secure=_is_cookie_secure(settings),
+        secure=_is_cookie_secure(request),
     )
     return TokenResponse(
         access_token=access_token,
+        refresh_token=_refresh_token_for_body(
+            raw_refresh, request.headers.get("X-Client-Type")
+        ),
         user=UserResponse.model_validate(user),
     )
 
@@ -271,6 +313,7 @@ async def refresh_tokens(
     settings: Annotated[Settings, Depends(get_settings)],
     refresh_token_cookie: Annotated[str | None, Cookie(alias="refresh_token")] = None,
     x_refresh_token: Annotated[str | None, Header(alias="x-refresh-token")] = None,
+    x_client_type: Annotated[str | None, Header(alias="X-Client-Type")] = None,
 ) -> TokenResponse:
     raw_refresh = refresh_token_cookie or x_refresh_token
     if not raw_refresh:
@@ -289,7 +332,7 @@ async def refresh_tokens(
             ip_address=ip_address,
         )
     except PermissionError as err:
-        _clear_auth_cookies(response, secure=_is_cookie_secure(settings))
+        _clear_auth_cookies(response, secure=_is_cookie_secure(request))
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=str(err),
@@ -300,17 +343,19 @@ async def refresh_tokens(
         access_token=new_access,
         refresh_token=new_refresh,
         refresh_days=settings.refresh_token_expire_days,
-        secure=_is_cookie_secure(settings),
+        secure=_is_cookie_secure(request),
     )
 
     return TokenResponse(
         access_token=new_access,
+        refresh_token=_refresh_token_for_body(new_refresh, x_client_type),
         user=UserResponse.model_validate(user),
     )
 
 
 @router.post("/logout")
 async def logout(
+    request: Request,
     response: Response,
     current_user: Annotated[User, Depends(get_current_user)],
     service: Annotated[AuthService, Depends(get_auth_service)],
@@ -320,7 +365,7 @@ async def logout(
 ) -> dict[str, str]:
     raw_refresh = refresh_token_cookie or x_refresh_token
     await service.logout_user(current_user, raw_refresh_token=raw_refresh)
-    _clear_auth_cookies(response, secure=_is_cookie_secure(settings))
+    _clear_auth_cookies(response, secure=_is_cookie_secure(request))
     return {"status": "logged_out"}
 
 
@@ -447,8 +492,13 @@ async def list_group_helpers(
     current_user: Annotated[User, Depends(get_current_user)],
     service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> list[UserResponse]:
-    """List helpers for a group."""
-    users = await service.list_group_helpers(group_id=group_id)
+    """List helpers for a group (members, the group elder and admins only)."""
+    try:
+        users = await service.list_group_helpers(actor=current_user, group_id=group_id)
+    except PermissionError as err:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=str(err)
+        ) from err
     return [UserResponse.model_validate(u) for u in users]
 
 
@@ -471,6 +521,10 @@ async def add_group_helper(
     except LookupError as err:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(err)
+        ) from err
+    except ValueError as err:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(err)
         ) from err
     return GroupHelperResponse.model_validate(link)
 
@@ -529,16 +583,12 @@ async def create_student_invite(
     current_user: RequireElder,
     service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> InviteResponse:
-    if not current_user.group_id:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Elder has no assigned group",
-        )
+    group_id = _resolve_invite_group_id(current_user, payload.group_id)
 
     invite, raw_token = await service.create_invite(
         creator=current_user,
         role=RoleEnum.STUDENT.value,
-        group_id=current_user.group_id,
+        group_id=group_id,
         subgroup_number=payload.subgroup_number,
         is_single_use=False,
     )
@@ -555,16 +605,12 @@ async def create_role_invite(
     current_user: RequireElder,
     service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> InviteResponse:
-    if not current_user.group_id:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Elder has no assigned group",
-        )
+    group_id = _resolve_invite_group_id(current_user, payload.group_id)
 
     invite, raw_token = await service.create_invite(
         creator=current_user,
         role=payload.role,
-        group_id=current_user.group_id,
+        group_id=group_id,
         is_single_use=False,
     )
     invite_url = f"/invite/{raw_token}"
@@ -609,13 +655,9 @@ async def list_invites(
     result = await service.session.execute(stmt)
     invites = result.scalars().all()
 
-    items = []
-    for inv in invites:
-        item = InviteResponse.model_validate(inv)
-        item.invite_url = f"/invite/{inv.id}"
-        item.token = str(inv.id)
-        items.append(item)
-    return items
+    # The raw token is shown only once, right after creation: the database keeps
+    # a hash, so listing invites must never hand out anything that can be joined.
+    return [InviteResponse.model_validate(inv) for inv in invites]
 
 
 @router.delete("/invites/{invite_id}")

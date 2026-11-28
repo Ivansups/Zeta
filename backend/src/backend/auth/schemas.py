@@ -67,6 +67,8 @@ class DevLoginRequest(BaseModel):
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"  # noqa: S105
+    # Only filled for non-cookie clients (mobile apps); web keeps the httpOnly cookie
+    refresh_token: str | None = None
     user: UserResponse
 
 
@@ -76,10 +78,13 @@ class ElderInviteCreateRequest(BaseModel):
 
 class StudentInviteCreateRequest(BaseModel):
     subgroup_number: int = Field(..., ge=1, le=2)
+    # Admins may target any group; elders always use their own group
+    group_id: uuid.UUID | None = None
 
 
 class RoleInviteCreateRequest(BaseModel):
     role: str = Field(..., pattern="^(helper|curator)$")
+    group_id: uuid.UUID | None = None
 
 
 class JoinGroupRequest(BaseModel):
@@ -99,6 +104,7 @@ class InviteResponse(BaseModel):
     is_single_use: bool
     is_revoked: bool
     activations_count: int
+    expires_at: datetime
     created_at: datetime
 
 

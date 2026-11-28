@@ -1,3 +1,4 @@
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -25,12 +26,26 @@ class AuthService:
         jwt_algorithm: str = "HS256",
         access_token_expire_minutes: int = 15,
         refresh_token_expire_days: int = 30,
+        invite_ttl_days: int = 7,
+        admin_telegram_ids: str | None = None,
     ) -> None:
         self.session = session
         self.jwt_secret_key = jwt_secret_key
         self.jwt_algorithm = jwt_algorithm
         self.access_token_expire_minutes = access_token_expire_minutes
         self.refresh_token_expire_days = refresh_token_expire_days
+        self.invite_ttl_days = invite_ttl_days
+        self.admin_telegram_ids = admin_telegram_ids
+
+    def _bootstrap_admin_ids(self) -> set[int]:
+        """Parse ADMIN_TELEGRAM_IDS into a set of Telegram user IDs."""
+        if not self.admin_telegram_ids:
+            return set()
+        return {
+            int(token)
+            for token in re.split(r"[\s,;]+", self.admin_telegram_ids)
+            if token.strip().isdigit()
+        }
 
     async def get_or_create_user(
         self,
@@ -43,6 +58,11 @@ class AuthService:
         ip_address: str | None = None,
     ) -> tuple[User, str, str]:
         """Authenticate or register a user by telegram_id with optional invite."""
+        # Validate the invite before touching users: an expired or revoked link
+        # must never leave a half-registered account behind.
+        if invite_token:
+            await self._resolve_invite(invite_token)
+
         stmt = select(User).where(User.telegram_id == telegram_id)
         result = await self.session.execute(stmt)
         user = result.scalar_one_or_none()
@@ -69,6 +89,8 @@ class AuthService:
         # Apply invite token if provided
         if invite_token:
             await self._apply_invite(user, invite_token)
+
+        self._grant_bootstrap_admin(user, telegram_id)
 
         # Issue refresh token
         raw_refresh_token = generate_random_token(32)
@@ -107,33 +129,58 @@ class AuthService:
 
         return user, access_token, raw_refresh_token
 
+    async def _get_invite(
+        self, raw_invite_token: str, *, for_update: bool = False
+    ) -> InviteToken | None:
+        """Look up an invite strictly by the hash of its raw token.
+
+        The database identifier is never accepted as a token: otherwise anyone
+        who learns an invite UUID (logs, screenshots, browser history) could join.
+        """
+        stmt = select(InviteToken).where(
+            InviteToken.token_hash == hash_token(raw_invite_token)
+        )
+        if for_update:
+            stmt = stmt.with_for_update()
+        return (await self.session.execute(stmt)).scalar_one_or_none()
+
+    @staticmethod
+    def _ensure_invite_usable(invite: InviteToken | None, now: datetime) -> None:
+        if invite is None:
+            raise ValueError("Ссылка-приглашение недействительна или отозвана")
+        if invite.is_revoked:
+            raise ValueError("Ссылка-приглашение недействительна или отозвана")
+        if invite.expires_at <= now:
+            raise ValueError("Срок действия ссылки-приглашения истёк")
+
+    async def _resolve_invite(self, raw_invite_token: str) -> InviteToken:
+        """Validate an invite before a user account is created or changed."""
+        invite = await self._get_invite(raw_invite_token)
+        self._ensure_invite_usable(invite, datetime.now(UTC))
+        assert invite is not None  # noqa: S101 - narrowed by _ensure_invite_usable
+        return invite
+
+    def _grant_bootstrap_admin(self, user: User, telegram_id: int) -> None:
+        """Promote configured Telegram IDs to the platform admin role."""
+        if telegram_id not in self._bootstrap_admin_ids():
+            return
+        if user.role == RoleEnum.ADMIN.value:
+            return
+        user.role = RoleEnum.ADMIN.value
+        user.token_version += 1
+        self.session.add(
+            AuditLog(
+                user_id=user.id,
+                event="ADMIN_BOOTSTRAP",
+                details=f"Admin role granted by ADMIN_TELEGRAM_IDS ({telegram_id})",
+            )
+        )
+
     async def _apply_invite(self, user: User, raw_invite_token: str) -> None:
         """Validate and apply an invite token to a user."""
-        token_hash = hash_token(raw_invite_token)
-        stmt = (
-            select(InviteToken)
-            .where(InviteToken.token_hash == token_hash)
-            .with_for_update()
-        )
-        result = await self.session.execute(stmt)
-        invite = result.scalar_one_or_none()
-
-        if not invite:
-            # Fallback to check by UUID id for existing active invites
-            try:
-                invite_uuid = uuid.UUID(raw_invite_token)
-                stmt_uuid = (
-                    select(InviteToken)
-                    .where(InviteToken.id == invite_uuid)
-                    .with_for_update()
-                )
-                res_uuid = await self.session.execute(stmt_uuid)
-                invite = res_uuid.scalar_one_or_none()
-            except ValueError:
-                pass
-
-        if not invite or invite.is_revoked:
-            raise ValueError("Invite link is invalid or has been revoked")
+        invite = await self._get_invite(raw_invite_token, for_update=True)
+        self._ensure_invite_usable(invite, datetime.now(UTC))
+        assert invite is not None  # noqa: S101 - narrowed by _ensure_invite_usable
 
         target_group_id = invite.group_id
         if target_group_id is None and invite.group_name:
@@ -146,8 +193,15 @@ class AuthService:
                 await self.session.flush()
             target_group_id = group.id
 
+        if user.group_id is not None and user.group_id != target_group_id:
+            raise ValueError(
+                "Вы уже состоите в другой группе. Сначала покиньте текущую группу."
+            )
+
         user.group_id = target_group_id
-        user.role = invite.role
+        # A platform admin keeps the admin role: joining a group must not demote.
+        if user.role != RoleEnum.ADMIN.value:
+            user.role = invite.role
         if invite.subgroup_number is not None:
             user.subgroup_number = invite.subgroup_number
 
@@ -359,7 +413,8 @@ class AuthService:
         old_group_id = user.group_id
         user.group_id = None
         user.subgroup_number = None
-        user.role = RoleEnum.STUDENT.value
+        if user.role != RoleEnum.ADMIN.value:
+            user.role = RoleEnum.STUDENT.value
         user.token_version += 1
 
         audit = AuditLog(
@@ -380,8 +435,9 @@ class AuthService:
         subgroup_number: int | None = None,
         is_single_use: bool = False,
     ) -> tuple[InviteToken, str]:
-        """Create an invite token."""
+        """Create an invite token that expires after the configured TTL."""
         raw_token = generate_random_token(32)
+        now = datetime.now(UTC)
         invite = InviteToken(
             token_hash=hash_token(raw_token),
             group_id=group_id,
@@ -390,6 +446,7 @@ class AuthService:
             subgroup_number=subgroup_number,
             is_single_use=is_single_use,
             is_revoked=False,
+            expires_at=now + timedelta(days=self.invite_ttl_days),
             created_by_user_id=creator.id,
         )
         self.session.add(invite)
@@ -430,6 +487,9 @@ class AuthService:
         target = (await self.session.execute(stmt)).scalar_one_or_none()
         if target is None:
             raise LookupError("User not found")
+
+        if target.role == RoleEnum.ADMIN.value:
+            raise PermissionError("Нельзя изменить роль администратора платформы")
 
         if actor.role != RoleEnum.ADMIN.value and (
             actor.group_id is None or target.group_id != actor.group_id
@@ -579,6 +639,8 @@ class AuthService:
         user = (await self.session.execute(user_stmt)).scalar_one_or_none()
         if not user:
             raise LookupError("User not found")
+        if user.role == RoleEnum.ADMIN.value:
+            raise ValueError("Администратора нельзя назначить помощником группы")
 
         existing_stmt = select(GroupHelper).where(
             GroupHelper.group_id == group_id, GroupHelper.user_id == user_id
@@ -623,8 +685,12 @@ class AuthService:
             )
             await self.session.commit()
 
-    async def list_group_helpers(self, group_id: uuid.UUID) -> list[User]:
+    async def list_group_helpers(self, actor: User, group_id: uuid.UUID) -> list[User]:
         """List all helpers for a group (native + cross-group helpers)."""
+        is_group_member = actor.group_id == group_id
+        if actor.role != RoleEnum.ADMIN.value and not is_group_member:
+            raise PermissionError("Нет доступа к составу чужой группы")
+
         members_stmt = select(User).where(
             User.group_id == group_id, User.role == RoleEnum.HELPER.value
         )

@@ -17,6 +17,10 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 15
     refresh_token_expire_days: int = 30
+    invite_ttl_days: int = 7
+
+    # Telegram IDs that are always promoted to the platform admin role on login
+    admin_telegram_ids: str | None = None
 
     # Internal API Secret for trusted bot-to-backend communication
     internal_api_secret: str | None = None
