@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.auth.models import (
     AuditLog,
     Group,
+    GroupElder,
     GroupHelper,
     InviteToken,
     RefreshToken,
@@ -756,3 +757,93 @@ class AuthService:
         )
         res = await self.session.execute(stmt)
         return list(res.scalars().all())
+
+    async def is_elder_for_group(self, user: User, group_id: uuid.UUID) -> bool:
+        """Check if user has elder rights for group (primary elder or linked)."""
+        if user.role == RoleEnum.ADMIN.value:
+            return True
+        if user.role == RoleEnum.ELDER.value and user.group_id == group_id:
+            return True
+        stmt = select(GroupElder).where(
+            GroupElder.group_id == group_id, GroupElder.user_id == user.id
+        )
+        return (await self.session.execute(stmt)).scalar_one_or_none() is not None
+
+    async def add_group_elder(
+        self, actor: User, group_id: uuid.UUID, user_id: uuid.UUID
+    ) -> GroupElder:
+        """Assign a user to be an elder for a specific group."""
+        if actor.role != RoleEnum.ADMIN.value:
+            raise PermissionError("Only admin may assign group elders")
+
+        user_stmt = select(User).where(User.id == user_id)
+        user = (await self.session.execute(user_stmt)).scalar_one_or_none()
+        if not user:
+            raise LookupError("User not found")
+
+        existing_stmt = select(GroupElder).where(
+            GroupElder.group_id == group_id, GroupElder.user_id == user_id
+        )
+        existing = (await self.session.execute(existing_stmt)).scalar_one_or_none()
+        if existing:
+            return existing
+
+        elder_link = GroupElder(group_id=group_id, user_id=user_id)
+        self.session.add(elder_link)
+        self.session.add(
+            AuditLog(
+                user_id=actor.id,
+                event="ELDER_ADD",
+                details=f"Added user {user_id} as elder to group {group_id}",
+            )
+        )
+        await self.session.commit()
+        return elder_link
+
+    async def remove_group_elder(
+        self, actor: User, group_id: uuid.UUID, user_id: uuid.UUID
+    ) -> None:
+        """Remove an elder link from a group."""
+        if actor.role != RoleEnum.ADMIN.value:
+            raise PermissionError("Only admin may remove group elders")
+
+        stmt = select(GroupElder).where(
+            GroupElder.group_id == group_id, GroupElder.user_id == user_id
+        )
+        elder_link = (await self.session.execute(stmt)).scalar_one_or_none()
+        if elder_link:
+            await self.session.delete(elder_link)
+            self.session.add(
+                AuditLog(
+                    user_id=actor.id,
+                    event="ELDER_REMOVE",
+                    details=f"Removed user {user_id} from group {group_id} elders",
+                )
+            )
+            await self.session.commit()
+
+    async def list_group_elders(self, actor: User, group_id: uuid.UUID) -> list[User]:
+        """List all elders for a group (native + linked elders)."""
+        is_group_member = actor.group_id == group_id
+        if actor.role != RoleEnum.ADMIN.value and not is_group_member:
+            raise PermissionError("Нет доступа к составу чужой группы")
+
+        members_stmt = select(User).where(
+            User.group_id == group_id, User.role == RoleEnum.ELDER.value
+        )
+        members = list((await self.session.execute(members_stmt)).scalars().all())
+
+        links_stmt = select(GroupElder).where(GroupElder.group_id == group_id)
+        links = list((await self.session.execute(links_stmt)).scalars().all())
+        link_user_ids = [
+            lnk.user_id for lnk in links if lnk.user_id not in {m.id for m in members}
+        ]
+
+        if link_user_ids:
+            extra_users_stmt = select(User).where(User.id.in_(link_user_ids))
+            extra_users = list(
+                (await self.session.execute(extra_users_stmt)).scalars().all()
+            )
+            members.extend(extra_users)
+
+        return members

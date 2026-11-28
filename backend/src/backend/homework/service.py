@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from backend.auth.models import GroupHelper, RoleEnum, User
+from backend.auth.models import GroupElder, GroupHelper, RoleEnum, User
 from backend.homework.models import Homework, HomeworkDraft
 from backend.homework.parsers.text_parser import (
     clean_homework_description,
@@ -36,8 +36,15 @@ class HomeworkService:
         """Check if user has teacher/elder rights over the specified group."""
         if user.role == RoleEnum.ADMIN.value:
             return True
-        if user.role == RoleEnum.ELDER.value:
-            return user.group_id == group_id
+        if user.role == RoleEnum.ELDER.value and user.group_id == group_id:
+            return True
+        elder_stmt = select(GroupElder).where(
+            GroupElder.group_id == group_id, GroupElder.user_id == user.id
+        )
+        res_elder = await self.session.execute(elder_stmt)
+        val_elder = res_elder.scalar_one_or_none()
+        if isinstance(val_elder, GroupElder):
+            return True
         if user.role == RoleEnum.HELPER.value:
             if user.group_id == group_id:
                 return True

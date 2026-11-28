@@ -234,3 +234,34 @@ class GroupHelper(Base):
 
     group: Mapped[Group] = relationship("Group", back_populates="group_helpers")
     user: Mapped[User] = relationship("User", back_populates="helper_groups")
+
+
+class GroupElder(Base):
+    __tablename__ = "group_elders"
+    __table_args__ = (
+        UniqueConstraint(
+            "group_id", "user_id", name="uq_group_elders_group_id_user_id"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("groups.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+
+    group: Mapped[Group] = relationship("Group", backref="elder_links")
+    user: Mapped[User] = relationship("User", backref="elder_links")
