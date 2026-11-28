@@ -368,7 +368,12 @@ class AuthService:
                 "Пользователь уже состоит в группе. Сначала покиньте текущую группу."
             )
 
-        stmt = select(Group).where(Group.name == name)
+        univ_cond = (
+            Group.university == university
+            if university is not None
+            else Group.university.is_(None)
+        )
+        stmt = select(Group).where(Group.name == name, univ_cond)
         existing = (await self.session.execute(stmt)).scalar_one_or_none()
         if existing:
             raise ValueError(f"Group '{name}' already exists")

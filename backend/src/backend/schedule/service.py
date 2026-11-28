@@ -28,7 +28,12 @@ class ScheduleStorageService:
     ) -> Group:
         """Find an existing group by name or create a new one."""
         cleaned_name = group_name.strip()
-        stmt = select(Group).where(Group.name == cleaned_name)
+        univ_cond = (
+            Group.university == university
+            if university is not None
+            else Group.university.is_(None)
+        )
+        stmt = select(Group).where(Group.name == cleaned_name, univ_cond)
         result = await self.session.execute(stmt)
         group = result.scalar_one_or_none()
         if group is None:
