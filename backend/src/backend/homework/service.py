@@ -204,20 +204,23 @@ class HomeworkService:
         if data.subject is not None:
             hw.subject = data.subject.strip()
 
-        if data.schedule_pair_id is not None:
-            stmt = select(SchedulePair).where(SchedulePair.id == data.schedule_pair_id)
-            res = await self.session.execute(stmt)
-            pair = res.scalar_one_or_none()
-            if not pair:
-                raise HTTPException(
-                    status_code=status.HTTP_404_NOT_FOUND,
-                    detail="Schedule pair not found",
+        if "schedule_pair_id" in data.model_fields_set:
+            if data.schedule_pair_id is not None:
+                stmt = select(SchedulePair).where(
+                    SchedulePair.id == data.schedule_pair_id
                 )
-            if pair.group_id != hw.group_id:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Schedule pair belongs to another group",
-                )
+                res = await self.session.execute(stmt)
+                pair = res.scalar_one_or_none()
+                if not pair:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail="Schedule pair not found",
+                    )
+                if pair.group_id != hw.group_id:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Schedule pair belongs to another group",
+                    )
             hw.schedule_pair_id = data.schedule_pair_id
 
         await self.session.commit()
