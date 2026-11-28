@@ -57,6 +57,9 @@ class Group(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False
     )
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), index=True, nullable=True
+    )
 
     users: Mapped[list["User"]] = relationship("User", back_populates="group")
     invite_tokens: Mapped[list["InviteToken"]] = relationship(

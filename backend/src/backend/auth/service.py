@@ -543,6 +543,36 @@ class AuthService:
         self.session.add(audit)
         await self.session.commit()
 
+    async def list_all_groups(self) -> list[Group]:
+        """List all active groups."""
+        stmt = (
+            select(Group).where(Group.deleted_at.is_(None)).order_by(Group.name.asc())
+        )
+        return list((await self.session.execute(stmt)).scalars().all())
+
+    async def soft_delete_group(self, actor: User, group_id: uuid.UUID) -> Group:
+        """Soft delete a group, preserving its historical data."""
+        if actor.role != RoleEnum.ADMIN.value:
+            raise PermissionError("Only admin may delete a group")
+
+        stmt = select(Group).where(Group.id == group_id, Group.deleted_at.is_(None))
+        group = (await self.session.execute(stmt)).scalar_one_or_none()
+        if not group:
+            raise LookupError("Group not found")
+
+        group.deleted_at = datetime.now(UTC)
+        audit = AuditLog(
+            user_id=actor.id,
+            event="GROUP_DELETE",
+            details={
+                "message": f"Soft-deleted group '{group.name}'",
+                "group_id": str(group_id),
+            },
+        )
+        self.session.add(audit)
+        await self.session.commit()
+        return group
+
     async def list_all_groups_summary(
         self, actor: User
     ) -> list[GroupAdminSummaryResponse]:
@@ -551,7 +581,7 @@ class AuthService:
             raise PermissionError("Admin role required")
 
         groups_res = await self.session.execute(
-            select(Group).order_by(Group.name.asc())
+            select(Group).where(Group.deleted_at.is_(None)).order_by(Group.name.asc())
         )
         groups = list(groups_res.scalars().all())
 
