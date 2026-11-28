@@ -1,4 +1,6 @@
-from pydantic import SecretStr, model_validator
+import re
+
+from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_JWT_SECRET = "zeta-dev-secret-key-change-in-production-must-be-long-enough"  # noqa: S105
@@ -37,6 +39,22 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://api.openai.com/v1"
     llm_model: str = "gpt-4o-mini"
     llm_timeout: float = 30.0
+
+    @field_validator("admin_telegram_ids")
+    @classmethod
+    def _normalize_admin_telegram_ids(cls, value: str | None) -> str | None:
+        """Accept only numeric Telegram IDs, separated by comma, space or semicolon."""
+        if value is None or not value.strip():
+            return None
+        tokens = [token for token in re.split(r"[\s,;]+", value.strip()) if token]
+        invalid = [token for token in tokens if not token.isdigit()]
+        if invalid:
+            msg = (
+                "ADMIN_TELEGRAM_IDS must contain only numeric Telegram IDs; "
+                f"invalid values: {', '.join(invalid)}"
+            )
+            raise ValueError(msg)
+        return " ".join(tokens)
 
     @model_validator(mode="after")
     def _reject_insecure_defaults_in_production(self) -> "Settings":

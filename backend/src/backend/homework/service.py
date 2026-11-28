@@ -41,9 +41,7 @@ class HomeworkService:
         elder_stmt = select(GroupElder).where(
             GroupElder.group_id == group_id, GroupElder.user_id == user.id
         )
-        res_elder = await self.session.execute(elder_stmt)
-        val_elder = res_elder.scalar_one_or_none()
-        if isinstance(val_elder, GroupElder):
+        if (await self.session.execute(elder_stmt)).scalar_one_or_none() is not None:
             return True
         if user.role == RoleEnum.HELPER.value:
             if user.group_id == group_id:
@@ -51,11 +49,7 @@ class HomeworkService:
             stmt = select(GroupHelper).where(
                 GroupHelper.group_id == group_id, GroupHelper.user_id == user.id
             )
-            res = await self.session.execute(stmt)
-            val = res.scalar_one_or_none()
-            if hasattr(val, "_mock_return_value") and not isinstance(val, GroupHelper):
-                return False
-            return val is not None
+            return (await self.session.execute(stmt)).scalar_one_or_none() is not None
         return False
 
     async def create_homework(self, user: User, data: HomeworkCreate) -> Homework:

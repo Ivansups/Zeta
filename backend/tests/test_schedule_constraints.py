@@ -30,6 +30,7 @@ async def _insert_pair(
     day_of_week: str = "Понедельник",
     start_time: str = "09:30",
     end_time: str = "11:00",
+    subgroup: int | None = 1,
 ) -> None:
     await session.execute(
         text(
@@ -39,7 +40,7 @@ async def _insert_pair(
                 start_time, end_time, week_parity, subject, is_online,
                 lesson_type, created_at, updated_at
             ) VALUES (
-                :id, :group_id, 1, :day, 1,
+                :id, :group_id, :subgroup, :day, 1,
                 :start_time, :end_time, 'both', :subject, false,
                 'other', now(), now()
             )
@@ -48,6 +49,7 @@ async def _insert_pair(
         {
             "id": uuid.uuid4(),
             "group_id": group_id,
+            "subgroup": subgroup,
             "day": day_of_week,
             "start_time": start_time,
             "end_time": end_time,
@@ -104,6 +106,25 @@ async def test_schedule_pair_slot_is_unique_regardless_of_subject(
 
     with pytest.raises(IntegrityError):
         await _insert_pair(db_session, group_id, subject="Физика")
+    await db_session.rollback()
+
+
+async def test_whole_group_slot_is_unique(db_session: AsyncSession) -> None:
+    group_id = await _insert_group(db_session)
+    await _insert_pair(db_session, group_id, subgroup=None, subject="Матан")
+
+    with pytest.raises(IntegrityError):
+        await _insert_pair(db_session, group_id, subgroup=None, subject="Физика")
+    await db_session.rollback()
+
+
+async def test_schedule_pair_rejects_unknown_subgroup(
+    db_session: AsyncSession,
+) -> None:
+    group_id = await _insert_group(db_session)
+
+    with pytest.raises(IntegrityError):
+        await _insert_pair(db_session, group_id, subgroup=3)
     await db_session.rollback()
 
 

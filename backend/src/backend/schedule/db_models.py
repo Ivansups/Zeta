@@ -99,6 +99,11 @@ class SchedulePair(Base):
             "week_parity",
             "subgroup",
             name="uq_schedule_pair_slot",
+            postgresql_nulls_not_distinct=True,
+        ),
+        CheckConstraint(
+            "subgroup IS NULL OR subgroup IN (1, 2)",
+            name="subgroup",
         ),
         CheckConstraint(
             "day_of_week IN ('Понедельник', 'Вторник', 'Среда', 'Четверг', "

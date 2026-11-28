@@ -31,6 +31,7 @@ from backend.auth.schemas import (
     ElderInviteCreateRequest,
     GroupAdminSummaryResponse,
     GroupCreateRequest,
+    GroupElderResponse,
     GroupElderUpdateRequest,
     GroupHelperAddRequest,
     GroupHelperResponse,
@@ -496,6 +497,75 @@ async def set_group_elder(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(err)
         ) from err
     return UserResponse.model_validate(user)
+
+
+@router.delete("/admin/groups/{group_id}")
+async def soft_delete_group(
+    group_id: uuid.UUID,
+    current_user: RequireAdmin,
+    service: Annotated[AuthService, Depends(get_auth_service)],
+) -> dict[str, str]:
+    """Soft delete a group while keeping its historical records."""
+    try:
+        await service.soft_delete_group(actor=current_user, group_id=group_id)
+    except LookupError as err:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(err)
+        ) from err
+    return {"status": "deleted"}
+
+
+@router.get("/groups/{group_id}/elders", response_model=list[UserResponse])
+async def list_group_elders(
+    group_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[AuthService, Depends(get_auth_service)],
+) -> list[UserResponse]:
+    """List the elders of a group (members and admins only)."""
+    try:
+        users = await service.list_group_elders(actor=current_user, group_id=group_id)
+    except PermissionError as err:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=str(err)
+        ) from err
+    except LookupError as err:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(err)
+        ) from err
+    return [UserResponse.model_validate(u) for u in users]
+
+
+@router.post("/groups/{group_id}/elders", response_model=GroupElderResponse)
+async def add_group_elder(
+    group_id: uuid.UUID,
+    payload: GroupElderUpdateRequest,
+    current_user: RequireAdmin,
+    service: Annotated[AuthService, Depends(get_auth_service)],
+) -> GroupElderResponse:
+    """Link an existing user as an elder of another group (admin only)."""
+    try:
+        link = await service.add_group_elder(
+            actor=current_user, group_id=group_id, user_id=payload.user_id
+        )
+    except LookupError as err:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(err)
+        ) from err
+    return GroupElderResponse.model_validate(link)
+
+
+@router.delete("/groups/{group_id}/elders/{user_id}")
+async def remove_group_elder(
+    group_id: uuid.UUID,
+    user_id: uuid.UUID,
+    current_user: RequireAdmin,
+    service: Annotated[AuthService, Depends(get_auth_service)],
+) -> dict[str, str]:
+    """Remove a cross-group elder link (admin only)."""
+    await service.remove_group_elder(
+        actor=current_user, group_id=group_id, user_id=user_id
+    )
+    return {"status": "removed"}
 
 
 @router.get("/groups/{group_id}/helpers", response_model=list[UserResponse])

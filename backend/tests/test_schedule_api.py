@@ -1,5 +1,6 @@
 """API tests for the schedule Excel import endpoint."""
 
+import uuid
 from io import BytesIO
 from typing import Any
 from unittest.mock import AsyncMock
@@ -7,12 +8,14 @@ from unittest.mock import AsyncMock
 from httpx import AsyncClient
 from openpyxl.workbook import Workbook
 from openpyxl.worksheet.worksheet import Worksheet
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.auth.models import RoleEnum, User
+from backend.auth.models import Group, RoleEnum, User
 from backend.auth.security import create_access_token
 from backend.config import Settings
 from backend.main import app
+from backend.schedule.db_models import SchedulePair
 from backend.schedule.dependencies import get_llm_fallback_service
 from backend.schedule.llm_fallback import LLMFallbackService
 from backend.schedule.models import LessonCellExtraction, WeekParity
@@ -57,8 +60,9 @@ async def _auth_headers(
     *,
     telegram_id: int,
     role: str,
+    group_id: uuid.UUID | None = None,
 ) -> dict[str, str]:
-    user = User(telegram_id=telegram_id, role=role, token_version=1)
+    user = User(telegram_id=telegram_id, role=role, token_version=1, group_id=group_id)
     db_session.add(user)
     await db_session.flush()
     token = create_access_token(
@@ -298,3 +302,43 @@ async def test_import_and_query_schedule_endpoints(
     )
     assert reimport_resp.status_code == 200
     assert reimport_resp.json()["pairs_saved"] == 4
+
+
+async def test_helper_cannot_import_schedule_for_foreign_groups(
+    client: AsyncClient, db_session: AsyncSession, test_settings: Settings
+) -> None:
+    """A helper may only replace the timetable of groups they manage."""
+    admin_headers = await _admin_headers(db_session, test_settings)
+    wb, ws = _new_workbook()
+    ws["A5"] = "Понедельник"
+    ws["B5"] = "8:00 - 9:35"
+    ws["C5"] = "Математический анализ ст.преп. Иванов И.И. 101"
+    ws["D5"] = "Физика доц. Петров П.П. 202"
+
+    first = await client.post(
+        "/schedule/import",
+        headers=admin_headers,
+        files={"file": ("schedule.xlsx", _to_bytes(wb), XLSX_MIME)},
+    )
+    assert first.status_code == 200, first.text
+
+    group = (
+        await db_session.execute(select(Group).where(Group.name == "1 группа"))
+    ).scalar_one()
+    helper_headers = await _auth_headers(
+        db_session,
+        test_settings,
+        telegram_id=9002,
+        role=RoleEnum.HELPER.value,
+        group_id=group.id,
+    )
+
+    response = await client.post(
+        "/schedule/import",
+        headers=helper_headers,
+        files={"file": ("schedule.xlsx", _to_bytes(wb), XLSX_MIME)},
+    )
+
+    assert response.status_code == 403
+    pair_count = await db_session.scalar(select(func.count(SchedulePair.id)))
+    assert pair_count == 2

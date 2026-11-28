@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.auth.models import AuditLog, Group, GroupHelper, RoleEnum, User
 from backend.auth.service import AuthService
@@ -34,51 +35,27 @@ def _user(
 
 
 @pytest.mark.asyncio
-async def test_admin_can_list_all_groups_summary() -> None:
-    admin = _user(RoleEnum.ADMIN.value)
-    group1 = Group(
-        id=uuid.uuid4(),
-        name="IU5-11B",
-        faculty="ФИТ",
-        university="МГТУ",
-        created_at=_now(),
-    )
-    group2 = Group(
-        id=uuid.uuid4(),
-        name="IU5-12B",
-        faculty="ФИТ",
-        university="МГТУ",
-        created_at=_now(),
-    )
+async def test_admin_can_list_all_groups_summary(db_session: AsyncSession) -> None:
+    admin = User(telegram_id=777100, role=RoleEnum.ADMIN.value)
+    group1 = Group(name="IU5-11B", faculty="ФИТ", university="МГТУ")
+    group2 = Group(name="IU5-12B", faculty="ФИТ", university="МГТУ")
+    db_session.add_all([admin, group1, group2])
+    await db_session.flush()
 
-    elder1 = _user(RoleEnum.ELDER.value, group_id=group1.id)
-    student1 = _user(RoleEnum.STUDENT.value, group_id=group1.id)
-    helper1 = _user(RoleEnum.HELPER.value, group_id=group1.id)
+    elder1 = User(telegram_id=777101, role=RoleEnum.ELDER.value, group_id=group1.id)
+    student1 = User(telegram_id=777102, role=RoleEnum.STUDENT.value, group_id=group1.id)
+    helper1 = User(telegram_id=777103, role=RoleEnum.HELPER.value, group_id=group1.id)
+    db_session.add_all([elder1, student1, helper1])
+    await db_session.commit()
 
-    mock_session = AsyncMock()
-
-    # groups query mock
-    groups_result = MagicMock()
-    groups_result.scalars.return_value.all.return_value = [group1, group2]
-
-    # users query mock
-    users_result = MagicMock()
-    users_result.scalars.return_value.all.return_value = [elder1, student1, helper1]
-
-    # helpers query mock
-    helpers_result = MagicMock()
-    helpers_result.scalars.return_value.all.return_value = []
-
-    mock_session.execute.side_effect = [groups_result, users_result, helpers_result]
-
-    service = AuthService(session=mock_session)
+    service = AuthService(session=db_session)
     summaries = await service.list_all_groups_summary(actor=admin)
 
     assert len(summaries) == 2
     assert summaries[0].name == "IU5-11B"
     assert summaries[0].elder is not None
     assert summaries[0].elder.id == elder1.id
-    assert summaries[0].students_count == 3
+    assert summaries[0].students_count == 1
 
 
 @pytest.mark.asyncio
@@ -140,6 +117,12 @@ async def test_elder_can_add_and_remove_cross_group_helper() -> None:
     mock_session.add = MagicMock()
     mock_session.delete = MagicMock()
 
+    # Active group lookup mock
+    group_res = MagicMock()
+    group_res.scalar_one_or_none.return_value = Group(
+        id=group_a_id, name="A", created_at=_now()
+    )
+
     # User lookup mock
     user_res = MagicMock()
     user_res.scalar_one_or_none.return_value = student_b
@@ -148,7 +131,7 @@ async def test_elder_can_add_and_remove_cross_group_helper() -> None:
     existing_res = MagicMock()
     existing_res.scalar_one_or_none.return_value = None
 
-    mock_session.execute.side_effect = [user_res, existing_res]
+    mock_session.execute.side_effect = [group_res, user_res, existing_res]
 
     service = AuthService(session=mock_session)
     helper_link = await service.add_group_helper(

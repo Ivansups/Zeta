@@ -45,6 +45,13 @@ function toStudent(user: ApiUser, index: number): Student {
   };
 }
 
+function isActiveInvite(invite: ApiInvite): boolean {
+  if (invite.is_revoked) {
+    return false;
+  }
+  return new Date(invite.expires_at).getTime() > Date.now();
+}
+
 async function copyText(text: string): Promise<boolean> {
   try {
     if (navigator.clipboard?.writeText) {
@@ -91,9 +98,11 @@ export function AdminPanel(): React.JSX.Element {
     ]);
 
     // Admins see every group; the panel always works in one group context.
+    // Revoked and expired links must never be presented as active.
+    const activeInvites = remoteInvites.filter(isActiveInvite);
     const scopedInvites = groupId
-      ? remoteInvites.filter((invite) => invite.group_id === groupId)
-      : remoteInvites;
+      ? activeInvites.filter((invite) => invite.group_id === groupId)
+      : activeInvites;
     const scopedUsers = groupId
       ? remoteUsers.filter((user) => user.group_id === groupId)
       : remoteUsers;
@@ -276,24 +285,23 @@ export function AdminPanel(): React.JSX.Element {
         api.listInvites().catch(() => [] as ApiInvite[]),
         api.listUsers().catch(() => [] as ApiUser[]),
       ]);
+      const activeInvites = remoteInvites.filter(isActiveInvite);
       setInvitations((current) =>
         current.map((invitation) => {
-          const found = remoteInvites.find(
+          const found = activeInvites.find(
             (invite) => invite.subgroup_number === invitation.subgroup,
           );
-          return found
-            ? {
-                subgroup: invitation.subgroup,
-                link: null,
-                id: found.id,
-                expiresAt: found.expires_at,
-              }
-            : invitation;
+          return {
+            subgroup: invitation.subgroup,
+            link: null,
+            id: found?.id,
+            expiresAt: found?.expires_at ?? null,
+          };
         }),
       );
       setInviteIds(
         new Map(
-          remoteInvites
+          activeInvites
             .filter((invite) => invite.subgroup_number === 1 || invite.subgroup_number === 2)
             .map((invite) => [invite.subgroup_number as Subgroup, invite.id]),
         ),

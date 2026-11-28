@@ -42,6 +42,21 @@ from backend.db.session import get_session
 Session = Annotated[AsyncSession, Depends(get_session)]
 ```
 
+## Data retention
+
+There is no in-process scheduler: run the cleanup from cron (or the platform's
+job runner) against the deployed database.
+
+```bash
+# every night at 03:15
+15 3 * * * cd /srv/zeta/backend && uv run python -m backend.retention.cli
+```
+
+`RetentionService.run_cleanup()` deletes expired refresh tokens, expired invite
+links and expired homework drafts, and moves audit records older than 180 days
+to `audit_log_archive`. The same job is exposed to platform admins as
+`POST /auth/admin/retention/cleanup?audit_retention_days=180` for manual runs.
+
 ## Adding a model and a migration
 
 1. Define the model on `Base` in your module (e.g. `backend/users/models.py`).

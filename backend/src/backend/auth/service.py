@@ -2,7 +2,7 @@ import re
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.auth.models import (
@@ -91,7 +91,7 @@ class AuthService:
         if invite_token:
             await self._apply_invite(user, invite_token)
 
-        self._grant_bootstrap_admin(user, telegram_id)
+        self._sync_bootstrap_admin(user, telegram_id)
 
         # Issue refresh token
         raw_refresh_token = generate_random_token(32)
@@ -146,46 +146,69 @@ class AuthService:
         return (await self.session.execute(stmt)).scalar_one_or_none()
 
     @staticmethod
-    def _ensure_invite_usable(invite: InviteToken | None, now: datetime) -> None:
-        if invite is None:
-            raise ValueError("Ссылка-приглашение недействительна или отозвана")
-        if invite.is_revoked:
+    def _require_usable_invite(
+        invite: InviteToken | None, now: datetime
+    ) -> InviteToken:
+        """Return a valid invite or raise; never returns ``None``."""
+        if invite is None or invite.is_revoked:
             raise ValueError("Ссылка-приглашение недействительна или отозвана")
         if invite.expires_at <= now:
             raise ValueError("Срок действия ссылки-приглашения истёк")
+        return invite
 
     async def _resolve_invite(self, raw_invite_token: str) -> InviteToken:
         """Validate an invite before a user account is created or changed."""
         invite = await self._get_invite(raw_invite_token)
-        self._ensure_invite_usable(invite, datetime.now(UTC))
-        assert invite is not None  # noqa: S101 - narrowed by _ensure_invite_usable
-        return invite
+        return self._require_usable_invite(invite, datetime.now(UTC))
 
-    def _grant_bootstrap_admin(self, user: User, telegram_id: int) -> None:
-        """Promote configured Telegram IDs to the platform admin role."""
-        if telegram_id not in self._bootstrap_admin_ids():
-            return
-        if user.role == RoleEnum.ADMIN.value:
-            return
-        user.role = RoleEnum.ADMIN.value
-        user.token_version += 1
-        self.session.add(
-            AuditLog(
-                user_id=user.id,
-                event="ADMIN_BOOTSTRAP",
-                details=f"Admin role granted by ADMIN_TELEGRAM_IDS ({telegram_id})",
+    def _sync_bootstrap_admin(self, user: User, telegram_id: int) -> None:
+        """Grant the admin role to listed IDs and revoke it when delisted."""
+        is_listed = telegram_id in self._bootstrap_admin_ids()
+
+        if is_listed and not user.is_bootstrap_admin:
+            user.is_bootstrap_admin = True
+            if user.role != RoleEnum.ADMIN.value:
+                user.role = RoleEnum.ADMIN.value
+                user.token_version += 1
+            self.session.add(
+                AuditLog(
+                    user_id=user.id,
+                    event="ADMIN_BOOTSTRAP",
+                    details=(
+                        f"Admin role granted by ADMIN_TELEGRAM_IDS ({telegram_id})"
+                    ),
+                )
             )
-        )
+            return
+
+        if not is_listed and user.is_bootstrap_admin:
+            user.is_bootstrap_admin = False
+            if user.role == RoleEnum.ADMIN.value:
+                user.role = RoleEnum.STUDENT.value
+            user.token_version += 1
+            self.session.add(
+                AuditLog(
+                    user_id=user.id,
+                    event="ADMIN_BOOTSTRAP_REVOKE",
+                    details=(
+                        "Admin role revoked: Telegram ID is no longer listed in "
+                        f"ADMIN_TELEGRAM_IDS ({telegram_id})"
+                    ),
+                )
+            )
 
     async def _apply_invite(self, user: User, raw_invite_token: str) -> None:
         """Validate and apply an invite token to a user."""
-        invite = await self._get_invite(raw_invite_token, for_update=True)
-        self._ensure_invite_usable(invite, datetime.now(UTC))
-        assert invite is not None  # noqa: S101 - narrowed by _ensure_invite_usable
+        invite = self._require_usable_invite(
+            await self._get_invite(raw_invite_token, for_update=True),
+            datetime.now(UTC),
+        )
 
         target_group_id = invite.group_id
         if target_group_id is None and invite.group_name:
-            group_stmt = select(Group).where(Group.name == invite.group_name)
+            group_stmt = select(Group).where(
+                Group.name == invite.group_name, Group.deleted_at.is_(None)
+            )
             group_res = await self.session.execute(group_stmt)
             group = group_res.scalar_one_or_none()
             if not group:
@@ -374,7 +397,9 @@ class AuthService:
             if university is not None
             else Group.university.is_(None)
         )
-        stmt = select(Group).where(Group.name == name, univ_cond)
+        stmt = select(Group).where(
+            Group.name == name, univ_cond, Group.deleted_at.is_(None)
+        )
         existing = (await self.session.execute(stmt)).scalar_one_or_none()
         if existing:
             raise ValueError(f"Group '{name}' already exists")
@@ -384,7 +409,9 @@ class AuthService:
         await self.session.flush()
 
         creator.group_id = group.id
-        creator.role = RoleEnum.ELDER.value
+        # An admin creating a group stays a platform admin.
+        if creator.role != RoleEnum.ADMIN.value:
+            creator.role = RoleEnum.ELDER.value
         creator.token_version += 1
 
         audit = AuditLog(
@@ -544,13 +571,6 @@ class AuthService:
         self.session.add(audit)
         await self.session.commit()
 
-    async def list_all_groups(self) -> list[Group]:
-        """List all active groups."""
-        stmt = (
-            select(Group).where(Group.deleted_at.is_(None)).order_by(Group.name.asc())
-        )
-        return list((await self.session.execute(stmt)).scalars().all())
-
     async def soft_delete_group(self, actor: User, group_id: uuid.UUID) -> Group:
         """Soft delete a group, preserving its historical data."""
         if actor.role != RoleEnum.ADMIN.value:
@@ -562,6 +582,29 @@ class AuthService:
             raise LookupError("Group not found")
 
         group.deleted_at = datetime.now(UTC)
+
+        invites_stmt = select(InviteToken).where(
+            InviteToken.group_id == group_id, InviteToken.is_revoked.is_(False)
+        )
+        for invite in (await self.session.execute(invites_stmt)).scalars().all():
+            invite.is_revoked = True
+
+        # Detach members so a deleted group cannot trap them in a hidden group.
+        members_stmt = select(User).where(User.group_id == group_id)
+        for member in (await self.session.execute(members_stmt)).scalars().all():
+            member.group_id = None
+            member.subgroup_number = None
+            if member.role != RoleEnum.ADMIN.value:
+                member.role = RoleEnum.STUDENT.value
+            member.token_version += 1
+
+        await self.session.execute(
+            delete(GroupHelper).where(GroupHelper.group_id == group_id)
+        )
+        await self.session.execute(
+            delete(GroupElder).where(GroupElder.group_id == group_id)
+        )
+
         audit = AuditLog(
             user_id=actor.id,
             event="GROUP_DELETE",
@@ -577,51 +620,85 @@ class AuthService:
     async def list_all_groups_summary(
         self, actor: User
     ) -> list[GroupAdminSummaryResponse]:
-        """List all groups with summary for superadmin."""
+        """List all active groups with counts for superadmin."""
         if actor.role != RoleEnum.ADMIN.value:
             raise PermissionError("Admin role required")
 
-        groups_res = await self.session.execute(
-            select(Group).where(Group.deleted_at.is_(None)).order_by(Group.name.asc())
-        )
-        groups = list(groups_res.scalars().all())
-
-        users_res = await self.session.execute(select(User))
-        all_users = list(users_res.scalars().all())
-
-        helpers_res = await self.session.execute(select(GroupHelper))
-        all_helpers = list(helpers_res.scalars().all())
-
-        user_by_id = {u.id: u for u in all_users}
-
-        summaries: list[GroupAdminSummaryResponse] = []
-        for grp in groups:
-            members = [u for u in all_users if u.group_id == grp.id]
-            elder = next((u for u in members if u.role == RoleEnum.ELDER.value), None)
-
-            helper_users_dict: dict[uuid.UUID, User] = {
-                u.id: u for u in members if u.role == RoleEnum.HELPER.value
-            }
-            for gh in all_helpers:
-                if gh.group_id == grp.id and gh.user_id in user_by_id:
-                    helper_users_dict[gh.user_id] = user_by_id[gh.user_id]
-
-            summaries.append(
-                GroupAdminSummaryResponse(
-                    id=grp.id,
-                    name=grp.name,
-                    faculty=grp.faculty,
-                    university=grp.university,
-                    created_at=grp.created_at,
-                    elder=UserResponse.model_validate(elder) if elder else None,
-                    helpers=[
-                        UserResponse.model_validate(h)
-                        for h in helper_users_dict.values()
-                    ],
-                    students_count=len(members),
+        groups = list(
+            (
+                await self.session.execute(
+                    select(Group)
+                    .where(Group.deleted_at.is_(None))
+                    .order_by(Group.name.asc())
                 )
             )
-        return summaries
+            .scalars()
+            .all()
+        )
+
+        elders = (
+            await self.session.execute(
+                select(User).where(User.role == RoleEnum.ELDER.value)
+            )
+        ).scalars()
+        elder_by_group = {u.group_id: u for u in elders if u.group_id is not None}
+
+        helper_links = (
+            await self.session.execute(
+                select(GroupHelper.group_id, User).join(
+                    User, User.id == GroupHelper.user_id
+                )
+            )
+        ).all()
+        helpers_by_group: dict[uuid.UUID, dict[uuid.UUID, User]] = {}
+        for group_id, helper_user in helper_links:
+            helpers_by_group.setdefault(group_id, {})[helper_user.id] = helper_user
+
+        member_helpers = (
+            await self.session.execute(
+                select(User).where(User.role == RoleEnum.HELPER.value)
+            )
+        ).scalars()
+        for helper_user in member_helpers:
+            if helper_user.group_id is None:
+                continue
+            helpers_by_group.setdefault(helper_user.group_id, {})[helper_user.id] = (
+                helper_user
+            )
+
+        student_counts = dict(
+            (
+                await self.session.execute(
+                    select(User.group_id, func.count(User.id))
+                    .where(
+                        User.role == RoleEnum.STUDENT.value,
+                        User.group_id.isnot(None),
+                    )
+                    .group_by(User.group_id)
+                )
+            ).all()
+        )
+
+        return [
+            GroupAdminSummaryResponse(
+                id=grp.id,
+                name=grp.name,
+                faculty=grp.faculty,
+                university=grp.university,
+                created_at=grp.created_at,
+                elder=(
+                    UserResponse.model_validate(elder_by_group[grp.id])
+                    if grp.id in elder_by_group
+                    else None
+                ),
+                helpers=[
+                    UserResponse.model_validate(helper)
+                    for helper in helpers_by_group.get(grp.id, {}).values()
+                ],
+                students_count=student_counts.get(grp.id, 0),
+            )
+            for grp in groups
+        ]
 
     async def set_group_elder(
         self, actor: User, group_id: uuid.UUID, user_id: uuid.UUID
@@ -634,16 +711,13 @@ class AuthService:
         target = (await self.session.execute(user_stmt)).scalar_one_or_none()
         if not target:
             raise LookupError("User not found")
+        if target.role == RoleEnum.ADMIN.value:
+            raise PermissionError("Нельзя изменить роль администратора платформы")
 
         old_elders_stmt = select(User).where(
             User.group_id == group_id, User.role == RoleEnum.ELDER.value
         )
-        old_elders_res = (await self.session.execute(old_elders_stmt)).scalars()
-        old_elders = (
-            list(old_elders_res.all())
-            if hasattr(old_elders_res, "all")
-            else list(old_elders_res)
-        )
+        old_elders = (await self.session.execute(old_elders_stmt)).scalars().all()
         for old in old_elders:
             if old.id != target.id:
                 old.role = RoleEnum.STUDENT.value
@@ -662,6 +736,14 @@ class AuthService:
         await self.session.commit()
         return target
 
+    async def _require_active_group(self, group_id: uuid.UUID) -> Group:
+        """Return an existing group that was not soft-deleted."""
+        stmt = select(Group).where(Group.id == group_id, Group.deleted_at.is_(None))
+        group = (await self.session.execute(stmt)).scalar_one_or_none()
+        if group is None:
+            raise LookupError("Group not found")
+        return group
+
     async def add_group_helper(
         self, actor: User, group_id: uuid.UUID, user_id: uuid.UUID
     ) -> GroupHelper:
@@ -670,6 +752,8 @@ class AuthService:
             actor.role != RoleEnum.ELDER.value or actor.group_id != group_id
         ):
             raise PermissionError("Only group elder or admin may add helpers")
+
+        await self._require_active_group(group_id)
 
         user_stmt = select(User).where(User.id == user_id)
         user = (await self.session.execute(user_stmt)).scalar_one_or_none()
@@ -727,6 +811,8 @@ class AuthService:
         if actor.role != RoleEnum.ADMIN.value and not is_group_member:
             raise PermissionError("Нет доступа к составу чужой группы")
 
+        await self._require_active_group(group_id)
+
         members_stmt = select(User).where(
             User.group_id == group_id, User.role == RoleEnum.HELPER.value
         )
@@ -775,6 +861,8 @@ class AuthService:
         """Assign a user to be an elder for a specific group."""
         if actor.role != RoleEnum.ADMIN.value:
             raise PermissionError("Only admin may assign group elders")
+
+        await self._require_active_group(group_id)
 
         user_stmt = select(User).where(User.id == user_id)
         user = (await self.session.execute(user_stmt)).scalar_one_or_none()
@@ -827,6 +915,8 @@ class AuthService:
         is_group_member = actor.group_id == group_id
         if actor.role != RoleEnum.ADMIN.value and not is_group_member:
             raise PermissionError("Нет доступа к составу чужой группы")
+
+        await self._require_active_group(group_id)
 
         members_stmt = select(User).where(
             User.group_id == group_id, User.role == RoleEnum.ELDER.value

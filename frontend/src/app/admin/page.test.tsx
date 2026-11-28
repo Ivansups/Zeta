@@ -123,6 +123,33 @@ describe("AdminPage", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Ссылка отозвана");
   });
 
+  it("treats revoked and expired invites as inactive", async () => {
+    mockedApi.listInvites.mockResolvedValue([
+      apiInvite({
+        id: "invite-revoked",
+        subgroup_number: 1,
+        is_revoked: true,
+        expires_at: "2099-01-01T00:00:00Z",
+      }),
+      apiInvite({
+        id: "invite-expired",
+        subgroup_number: 2,
+        is_revoked: false,
+        expires_at: "2020-01-01T00:00:00Z",
+      }),
+    ]);
+
+    render(<AdminPage />);
+
+    expect(
+      await screen.findByRole("button", { name: "Создать ссылку для подгруппы 1" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Создать ссылку для подгруппы 2" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Ссылка активна/)).not.toBeInTheDocument();
+  });
+
   it("lists students from the API and transfers the head role", async () => {
     const user = userEvent.setup();
 

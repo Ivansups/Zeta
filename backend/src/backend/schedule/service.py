@@ -7,10 +7,11 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from backend.auth.models import Group
+from backend.auth.models import Group, RoleEnum, User
 from backend.schedule.db_models import SchedulePair
 from backend.schedule.models import ParsedLesson, WeekParity
 from backend.schedule.normalization import normalize_day_of_week, normalize_time
+from backend.schedule.permissions import assert_can_manage_group_schedule
 from backend.schedule.schemas import SchedulePairCreate, SchedulePairUpdate
 
 
@@ -20,22 +21,30 @@ class ScheduleStorageService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def get_or_create_group(
-        self,
-        group_name: str,
-        faculty: str | None = None,
-        university: str | None = None,
-    ) -> Group:
-        """Find an existing group by name or create a new one."""
+    async def find_active_group(
+        self, group_name: str, university: str | None = None
+    ) -> Group | None:
+        """Find a non-deleted group by name (and university when known)."""
         cleaned_name = group_name.strip()
         univ_cond = (
             Group.university == university
             if university is not None
             else Group.university.is_(None)
         )
-        stmt = select(Group).where(Group.name == cleaned_name, univ_cond)
-        result = await self.session.execute(stmt)
-        group = result.scalar_one_or_none()
+        stmt = select(Group).where(
+            Group.name == cleaned_name, univ_cond, Group.deleted_at.is_(None)
+        )
+        return (await self.session.execute(stmt)).scalar_one_or_none()
+
+    async def get_or_create_group(
+        self,
+        group_name: str,
+        faculty: str | None = None,
+        university: str | None = None,
+    ) -> Group:
+        """Find an existing active group by name or create a new one."""
+        cleaned_name = group_name.strip()
+        group = await self.find_active_group(cleaned_name, university)
         if group is None:
             group = Group(
                 name=cleaned_name,
@@ -47,12 +56,13 @@ class ScheduleStorageService:
         return group
 
     async def save_parsed_schedule(
-        self, parsed_lessons: list[ParsedLesson]
+        self, parsed_lessons: list[ParsedLesson], actor: User | None = None
     ) -> dict[str, int]:
         """Save parsed lessons into database transactionally and idempotently.
 
         For each group present in the parsed lessons, existing schedule pairs are
-        replaced with the newly parsed pairs.
+        replaced with the newly parsed pairs. A non-admin ``actor`` may only
+        replace timetables of groups they manage, and may not create new groups.
         """
         if not parsed_lessons:
             return {"groups_processed": 0, "pairs_saved": 0}
@@ -62,16 +72,31 @@ class ScheduleStorageService:
             g_name = lesson.group.strip()
             grouped.setdefault(g_name, []).append(lesson)
 
+        # Authorize every group before deleting anything, so a rejected import
+        # cannot leave a partially wiped timetable behind.
+        targets: dict[str, Group] = {}
+        for group_name, lessons in grouped.items():
+            first = lessons[0]
+            if actor is not None and actor.role != RoleEnum.ADMIN.value:
+                group = await self.find_active_group(group_name, first.program)
+                if group is None:
+                    raise PermissionError(
+                        "Можно загружать расписание только для своих групп"
+                    )
+                await assert_can_manage_group_schedule(actor, group.id, self.session)
+                targets[group_name] = group
+            else:
+                targets[group_name] = await self.get_or_create_group(
+                    group_name=group_name,
+                    faculty=first.direction,
+                    university=first.program,
+                )
+
         total_pairs_saved = 0
         groups_processed = 0
 
         for group_name, lessons in grouped.items():
-            first = lessons[0]
-            group = await self.get_or_create_group(
-                group_name=group_name,
-                faculty=first.direction,
-                university=first.program,
-            )
+            group = targets[group_name]
             groups_processed += 1
 
             await self.session.execute(

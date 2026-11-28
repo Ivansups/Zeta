@@ -148,3 +148,12 @@ class GroupHelperResponse(BaseModel):
     user_id: uuid.UUID
     created_at: datetime
     user: UserResponse | None = None
+
+
+class GroupElderResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    group_id: uuid.UUID
+    user_id: uuid.UUID
+    created_at: datetime

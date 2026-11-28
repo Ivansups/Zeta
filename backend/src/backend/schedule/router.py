@@ -29,14 +29,17 @@ from backend.schedule.service import ScheduleStorageService
 router = APIRouter(prefix="/schedule", tags=["schedule"])
 
 
+def _notes_to_list(notes: list[str] | str | None) -> list[str]:
+    """Normalize JSONB note arrays and legacy comma-separated strings."""
+    if isinstance(notes, list):
+        return [note.strip() for note in notes if note.strip()]
+    if isinstance(notes, str):
+        return [note.strip() for note in notes.split(",") if note.strip()]
+    return []
+
+
 def _map_pair_to_read(pair: SchedulePair) -> SchedulePairRead:
-    notes_list: list[str] = (
-        pair.notes
-        if isinstance(pair.notes, list)
-        else [n.strip() for n in pair.notes.split(",") if n.strip()]
-        if pair.notes
-        else []
-    )
+    notes_list = _notes_to_list(pair.notes)
     group_name = pair.group.name if pair.group else None
     return SchedulePairRead(
         id=pair.id,
@@ -95,7 +98,7 @@ async def parse_schedule_workbook(
 
 @router.post("/import", response_model=ScheduleImportResponse)
 async def import_schedule_workbook(
-    _: RequireHelper,
+    current_user: RequireHelper,
     file: Annotated[UploadFile, File(description="Excel timetable (.xlsx)")],
     llm_service: Annotated[LLMFallbackService, Depends(get_llm_fallback_service)],
     session: Annotated[AsyncSession, Depends(get_session)],
@@ -129,7 +132,14 @@ async def import_schedule_workbook(
 
     storage_service = ScheduleStorageService(session=session)
     try:
-        stats = await storage_service.save_parsed_schedule(parse_result.lessons)
+        stats = await storage_service.save_parsed_schedule(
+            parse_result.lessons, actor=current_user
+        )
+    except PermissionError as err:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(err),
+        ) from err
     except ValueError as err:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,

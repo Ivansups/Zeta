@@ -10,10 +10,12 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -40,11 +42,12 @@ def utc_now() -> datetime:
 class Group(Base):
     __tablename__ = "groups"
     __table_args__ = (
-        UniqueConstraint(
-            "university",
+        Index(
+            "uq_groups_university_name",
+            text("COALESCE(university, '')"),
             "name",
-            name="uq_groups_university_name",
-            postgresql_nulls_not_distinct=True,
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
         ),
     )
 
@@ -100,6 +103,10 @@ class User(Base):
     )
     subgroup_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
     token_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    # Set when the admin role came from ADMIN_TELEGRAM_IDS, so it can be revoked
+    is_bootstrap_admin: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False
+    )
     display_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
     username: Mapped[str | None] = mapped_column(String(64), nullable=True)
     photo_url: Mapped[str | None] = mapped_column(Text, nullable=True)

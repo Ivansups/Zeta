@@ -135,6 +135,9 @@ async def test_permission_check_for_schedule_management() -> None:
     from backend.schedule.permissions import assert_can_manage_group_schedule
 
     mock_session = AsyncMock()
+    empty_result = MagicMock()
+    empty_result.scalar_one_or_none.return_value = None
+    mock_session.execute.return_value = empty_result
     my_group = uuid.uuid4()
     other_group = uuid.uuid4()
 
