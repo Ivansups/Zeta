@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -23,6 +23,12 @@ class Homework(Base):
     """Homework task associated with a group, optional schedule pair and deadline."""
 
     __tablename__ = "homeworks"
+    __table_args__ = (
+        CheckConstraint(
+            "subgroup IS NULL OR subgroup IN (1, 2)",
+            name="subgroup",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
@@ -69,6 +75,12 @@ class HomeworkDraft(Base):
     """Temporary structured homework draft parsed from bot and stored in DB."""
 
     __tablename__ = "homework_drafts"
+    __table_args__ = (
+        CheckConstraint(
+            "subgroup IS NULL OR subgroup IN (1, 2)",
+            name="subgroup",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
