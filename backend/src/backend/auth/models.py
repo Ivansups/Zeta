@@ -66,6 +66,10 @@ class User(Base):
             "role IN ('admin', 'elder', 'helper', 'curator', 'student')",
             name="role",
         ),
+        CheckConstraint(
+            "subgroup_number IS NULL OR subgroup_number IN (1, 2)",
+            name="subgroup_number",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -78,7 +82,10 @@ class User(Base):
         String(32), default=RoleEnum.STUDENT.value, nullable=False
     )
     group_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("groups.id", ondelete="SET NULL"), nullable=True
+        UUID(as_uuid=True),
+        ForeignKey("groups.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
     )
     subgroup_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
     token_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)

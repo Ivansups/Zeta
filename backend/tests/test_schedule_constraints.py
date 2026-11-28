@@ -122,3 +122,19 @@ async def test_duplicate_slot_via_api_returns_conflict(
     assert first.json()["day_of_week"] == "Понедельник"
     assert first.json()["start_time"] == "09:30"
     assert second.status_code == 409
+
+
+async def test_users_subgroup_check_rejects_unknown_subgroup(
+    db_session: AsyncSession,
+) -> None:
+    with pytest.raises(IntegrityError):
+        await db_session.execute(
+            text(
+                "INSERT INTO users "
+                "(id, telegram_id, role, subgroup_number, token_version, created_at) "
+                "VALUES (:id, 777002, 'student', 3, 1, now())"
+            ),
+            {"id": uuid.uuid4()},
+        )
+        await db_session.flush()
+    await db_session.rollback()

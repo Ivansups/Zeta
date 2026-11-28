@@ -94,6 +94,12 @@ def upgrade() -> None:
         "role IN ('admin', 'elder', 'helper', 'curator', 'student')",
     )
     op.create_check_constraint(
+        "subgroup_number",
+        "users",
+        "subgroup_number IS NULL OR subgroup_number IN (1, 2)",
+    )
+    op.create_index(op.f("ix_users_group_id"), "users", ["group_id"], unique=False)
+    op.create_check_constraint(
         "day_of_week",
         "schedule_pairs",
         "day_of_week IN ('Понедельник', 'Вторник', 'Среда', 'Четверг', "
@@ -125,6 +131,8 @@ def downgrade() -> None:
     """Downgrade schema."""
     for name in ("lesson_type", "week_parity", "end_time", "start_time", "day_of_week"):
         op.drop_constraint(name, "schedule_pairs", type_="check")
+    op.drop_index(op.f("ix_users_group_id"), table_name="users")
+    op.drop_constraint("subgroup_number", "users", type_="check")
     op.drop_constraint("role", "users", type_="check")
 
     op.drop_constraint("uq_schedule_pair_slot", "schedule_pairs", type_="unique")
