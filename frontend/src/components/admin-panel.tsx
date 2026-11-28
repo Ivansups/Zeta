@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { useToast } from "@/components/ui/toast";
 import {
@@ -84,6 +84,46 @@ export function AdminPanel(): React.JSX.Element {
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [helperGroups, setHelperGroups] = useState<ApiGroup[]>([]);
 
+  const loadGroupContext = useCallback(async (groupId: string | null): Promise<void> => {
+    const [remoteInvites, remoteUsers] = await Promise.all([
+      api.listInvites().catch(() => [] as ApiInvite[]),
+      api.listUsers().catch(() => [] as ApiUser[]),
+    ]);
+
+    // Admins see every group; the panel always works in one group context.
+    const scopedInvites = groupId
+      ? remoteInvites.filter((invite) => invite.group_id === groupId)
+      : remoteInvites;
+    const scopedUsers = groupId
+      ? remoteUsers.filter((user) => user.group_id === groupId)
+      : remoteUsers;
+
+    setInvitations((current) =>
+      current.map((invitation) => {
+        const found = scopedInvites.find(
+          (invite) => invite.subgroup_number === invitation.subgroup,
+        );
+        return {
+          subgroup: invitation.subgroup,
+          link: null,
+          id: found?.id,
+          expiresAt: found?.expires_at ?? null,
+        };
+      }),
+    );
+    setInviteIds(
+      new Map(
+        scopedInvites
+          .filter((invite) => invite.subgroup_number === 1 || invite.subgroup_number === 2)
+          .map((invite) => [invite.subgroup_number as Subgroup, invite.id]),
+      ),
+    );
+
+    const mapped = scopedUsers.map(toStudent);
+    setStudents(mapped);
+    setStudentRoles(new Map(mapped.map((student) => [student.id, student.role])));
+  }, []);
+
   useEffect(() => {
     async function loadData(): Promise<void> {
       const user = await api.getMe();
@@ -95,61 +135,42 @@ export function AdminPanel(): React.JSX.Element {
         setActiveTab("all_groups");
         const groups = await api.listAdminGroups().catch(() => [] as ApiGroupAdminSummary[]);
         setAdminGroups(groups);
-      } else if (!user.group_id) {
+        await loadGroupContext(null);
+        return;
+      }
+
+      if (!user.group_id) {
         setActiveTab("create_group");
         return;
-      } else {
-        setActiveTab("invites");
       }
+      setActiveTab("invites");
 
       if (user.role === "helper") {
         const myHelpers = await api.listMyHelperGroups().catch(() => [] as ApiGroup[]);
         setHelperGroups(myHelpers);
       }
 
-      if (user.role !== "elder" && user.role !== "admin") {
+      if (user.role !== "elder") {
         return;
       }
       setCanManage(true);
-
-      const [remoteInvites, remoteUsers] = await Promise.all([
-        api.listInvites().catch(() => [] as ApiInvite[]),
-        api.listUsers().catch(() => [] as ApiUser[]),
-      ]);
-
-      setInvitations((current) =>
-        current.map((invitation) => {
-          const found = remoteInvites.find(
-            (invite) => invite.subgroup_number === invitation.subgroup,
-          );
-          return found
-            ? { subgroup: invitation.subgroup, link: found.invite_url }
-            : invitation;
-        }),
-      );
-      setInviteIds(
-        new Map(
-          remoteInvites
-            .filter((invite) => invite.subgroup_number === 1 || invite.subgroup_number === 2)
-            .map((invite) => [invite.subgroup_number as Subgroup, invite.id]),
-        ),
-      );
-
-      const mapped = remoteUsers.map(toStudent);
-      setStudents(mapped);
-      setStudentRoles(new Map(mapped.map((student) => [student.id, student.role])));
+      await loadGroupContext(user.group_id);
     }
     void loadData();
-  }, []);
+  }, [loadGroupContext]);
 
   const showCreateGroupTab = !currentUser?.group_id || currentUser?.role === "admin";
 
   async function createInvitation(subgroup: Subgroup): Promise<void> {
     try {
-      const invite = await api.createStudentInvite(subgroup);
+      const adminGroupId =
+        currentUser?.role === "admin" ? selectedGroupId ?? undefined : undefined;
+      const invite = await api.createStudentInvite(subgroup, adminGroupId);
       setInvitations((current) =>
         current.map((item) =>
-          item.subgroup === subgroup ? { ...item, link: invite.invite_url } : item,
+          item.subgroup === subgroup
+            ? { ...item, link: invite.invite_url, expiresAt: invite.expires_at }
+            : item,
         ),
       );
       setInviteIds((current) => new Map(current).set(subgroup, invite.id));
@@ -177,7 +198,9 @@ export function AdminPanel(): React.JSX.Element {
       await api.revokeInvite(inviteId);
       setInvitations((current) =>
         current.map((invitation) =>
-          invitation.subgroup === subgroup ? { ...invitation, link: null } : invitation,
+          invitation.subgroup === subgroup
+            ? { ...invitation, link: null, expiresAt: null }
+            : invitation,
         ),
       );
       setInviteIds((current) => {
@@ -259,7 +282,12 @@ export function AdminPanel(): React.JSX.Element {
             (invite) => invite.subgroup_number === invitation.subgroup,
           );
           return found
-            ? { subgroup: invitation.subgroup, link: found.invite_url }
+            ? {
+                subgroup: invitation.subgroup,
+                link: null,
+                id: found.id,
+                expiresAt: found.expires_at,
+              }
             : invitation;
         }),
       );
@@ -281,6 +309,7 @@ export function AdminPanel(): React.JSX.Element {
 
   async function handleSelectGroup(groupId: string): Promise<void> {
     setSelectedGroupId(groupId);
+    await loadGroupContext(groupId);
     showToast("Выбрана активная группа для управления");
   }
 
@@ -416,15 +445,22 @@ export function AdminPanel(): React.JSX.Element {
           role="tabpanel"
           aria-labelledby="invites-tab"
         >
-          {invitations.map((invitation) => (
-            <InviteCard
-              invitation={invitation}
-              key={invitation.subgroup}
-              onCopy={copyInvitation}
-              onCreate={createInvitation}
-              onRevoke={revokeInvitation}
-            />
-          ))}
+          {isAdmin && !selectedGroupId ? (
+            <p className="kanban-empty">
+              Приглашения создаются в контексте группы. Выберите группу во вкладке
+              «Все группы».
+            </p>
+          ) : (
+            invitations.map((invitation) => (
+              <InviteCard
+                invitation={invitation}
+                key={invitation.subgroup}
+                onCopy={copyInvitation}
+                onCreate={createInvitation}
+                onRevoke={revokeInvitation}
+              />
+            ))
+          )}
         </section>
       )}
     </div>

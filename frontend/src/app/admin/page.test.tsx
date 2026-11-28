@@ -216,6 +216,56 @@ describe("AdminPage", () => {
     );
   });
 
+  it("asks an admin to pick a group context before creating invites", async () => {
+    mockedApi.getMe.mockResolvedValue(
+      apiUser({ id: "admin-1", role: "admin", group_id: null }),
+    );
+    const user = userEvent.setup();
+
+    render(<AdminPage />);
+
+    await screen.findByRole("tab", { name: "Все группы" });
+    await user.click(screen.getByRole("tab", { name: "Приглашения" }));
+
+    expect(
+      screen.getByText(/Приглашения создаются в контексте группы/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Создать ссылку для подгруппы 1" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("creates invites for the group selected by an admin", async () => {
+    mockedApi.getMe.mockResolvedValue(
+      apiUser({ id: "admin-1", role: "admin", group_id: null }),
+    );
+    mockedApi.listAdminGroups.mockResolvedValue([
+      {
+        id: "group-2",
+        name: "ИУ5-12Б",
+        faculty: "ИУ",
+        university: "МГТУ",
+        created_at: "2026-11-20T00:00:00Z",
+        elder: null,
+        helpers: [],
+        students_count: 22,
+      },
+    ]);
+    const user = userEvent.setup();
+
+    render(<AdminPage />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Выбрать группу ИУ5-12Б" }),
+    );
+    await user.click(screen.getByRole("tab", { name: "Приглашения" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Создать ссылку для подгруппы 1" }),
+    );
+
+    expect(mockedApi.createStudentInvite).toHaveBeenCalledWith(1, "group-2");
+  });
+
   it("shows all_groups tab for admin and allows switching active group context and appointing elder", async () => {
     mockedApi.getMe.mockResolvedValue(
       apiUser({ id: "admin-1", role: "admin", display_name: "Иван Суперадмин" }),

@@ -5,9 +5,24 @@ import type { Subgroup } from "@/lib/types";
 
 export type Invitation = {
   subgroup: Subgroup;
+  /** Filled only right after creation: the raw token is never stored in plain form. */
   link: string | null;
   id?: string;
+  /** ISO date of the invite expiry, present while an active invite exists. */
+  expiresAt?: string | null;
 };
+
+function formatExpiry(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso;
+  }
+  return new Intl.DateTimeFormat("ru-RU", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).format(date);
+}
 
 export function InviteCard({
   invitation,
@@ -20,7 +35,8 @@ export function InviteCard({
   onCopy: (subgroup: Subgroup, link: string) => void;
   onRevoke: (subgroup: Subgroup) => void;
 }): React.JSX.Element {
-  const { subgroup, link } = invitation;
+  const { subgroup, link, expiresAt } = invitation;
+  const hasActiveInvite = Boolean(link || expiresAt);
 
   return (
     <article className="invite-card">
@@ -40,11 +56,7 @@ export function InviteCard({
             Ссылка для подгруппы {subgroup}
           </label>
           <div className="invite-input-row">
-            <input
-              id={`invite-${subgroup}`}
-              readOnly
-              value={link}
-            />
+            <input id={`invite-${subgroup}`} readOnly value={link} />
             <button
               className="invite-input-copy-btn"
               type="button"
@@ -55,11 +67,39 @@ export function InviteCard({
               <Copy size={17} aria-hidden="true" />
             </button>
           </div>
+          {expiresAt ? (
+            <p className="invite-expiry-note">Действует до {formatExpiry(expiresAt)}</p>
+          ) : null}
           <div className="invite-meta-row">
             <span className="invite-active-badge">
               <Check size={15} aria-hidden="true" />
               Ссылка активна
             </span>
+            <button
+              className="invite-revoke-btn"
+              type="button"
+              onClick={() => onRevoke(subgroup)}
+            >
+              <RefreshCw size={15} aria-hidden="true" />
+              Отозвать ссылку для подгруппы {subgroup}
+            </button>
+          </div>
+        </div>
+      ) : hasActiveInvite ? (
+        <div style={{ marginTop: "16px" }}>
+          <p className="invite-expiry-note">
+            Ссылка активна, действует до {expiresAt ? formatExpiry(expiresAt) : "—"}.
+            Скопировать её заново нельзя — создайте новую.
+          </p>
+          <div className="invite-meta-row">
+            <button
+              className="button button-primary"
+              type="button"
+              onClick={() => onCreate(subgroup)}
+            >
+              <Link2 size={16} aria-hidden="true" />
+              Создать новую ссылку для подгруппы {subgroup}
+            </button>
             <button
               className="invite-revoke-btn"
               type="button"

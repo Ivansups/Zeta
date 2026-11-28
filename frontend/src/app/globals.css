@@ -2226,6 +2226,12 @@ a {
   color: var(--accent-green);
 }
 
+.invite-expiry-note {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
 .invite-revoke-btn {
   display: inline-flex;
   min-height: 36px;

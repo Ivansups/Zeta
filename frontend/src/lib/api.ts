@@ -162,10 +162,15 @@ export type ApiInvite = {
   role: string;
   group_id?: string | null;
   subgroup_number?: number | null;
-  token?: string;
+  /** Raw token is returned only once, by the create endpoints. */
+  token?: string | null;
+  /** Empty for invites listed after creation: the raw link is not recoverable. */
   invite_url: string;
+  is_single_use?: boolean;
+  is_revoked?: boolean;
+  activations_count?: number;
   created_at: string;
-  expires_at?: string | null;
+  expires_at: string;
 };
 
 let refreshInFlight: Promise<boolean> | null = null;
@@ -365,10 +370,16 @@ export const api = {
     return handleResponse<ApiHomeworkPreview>(res);
   },
 
-  async createStudentInvite(subgroupNumber?: number): Promise<ApiInvite> {
+  async createStudentInvite(
+    subgroupNumber: number,
+    groupId?: string,
+  ): Promise<ApiInvite> {
     const res = await request(
       "/api/auth/invites/student",
-      jsonInit("POST", { subgroup_number: subgroupNumber || null }),
+      jsonInit("POST", {
+        subgroup_number: subgroupNumber,
+        ...(groupId ? { group_id: groupId } : {}),
+      }),
     );
     return handleResponse<ApiInvite>(res);
   },
