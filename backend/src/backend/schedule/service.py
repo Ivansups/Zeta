@@ -118,7 +118,7 @@ class ScheduleStorageService:
                     room=item.room,
                     is_online=item.is_online,
                     lesson_type=lesson_type_val,
-                    notes=", ".join(item.notes) if item.notes else None,
+                    notes=item.notes or [],
                 )
                 self.session.add(pair)
                 total_pairs_saved += 1
@@ -186,7 +186,6 @@ class ScheduleStorageService:
         self, group_id: uuid.UUID, data: SchedulePairCreate
     ) -> SchedulePair:
         """Create and save a single schedule pair."""
-        notes_str = ", ".join(data.notes) if data.notes else None
         pair = SchedulePair(
             group_id=group_id,
             subgroup=data.subgroup,
@@ -203,7 +202,7 @@ class ScheduleStorageService:
             building=data.building,
             is_online=data.is_online,
             lesson_type=data.lesson_type,
-            notes=notes_str,
+            notes=data.notes,
         )
         self.session.add(pair)
         await self.session.commit()
@@ -252,7 +251,7 @@ class ScheduleStorageService:
         if data.lesson_type is not None:
             pair.lesson_type = data.lesson_type
         if data.notes is not None:
-            pair.notes = ", ".join(data.notes) if data.notes else None
+            pair.notes = data.notes
 
         await self.session.commit()
         return pair

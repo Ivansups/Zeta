@@ -66,7 +66,7 @@ async def test_create_pair_in_storage() -> None:
     assert pair.teacher == "Петров П.П."
     assert pair.room == "302"
     assert pair.lesson_type == "practice"
-    assert pair.notes == "Важная практика"
+    assert pair.notes == ["Важная практика"]
 
     mock_session.add.assert_called_once_with(pair)
     mock_session.commit.assert_awaited_once()

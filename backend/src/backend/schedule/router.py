@@ -30,9 +30,13 @@ router = APIRouter(prefix="/schedule", tags=["schedule"])
 
 
 def _map_pair_to_read(pair: SchedulePair) -> SchedulePairRead:
-    notes_list: list[str] = []
-    if pair.notes:
-        notes_list = [n.strip() for n in pair.notes.split(",") if n.strip()]
+    notes_list: list[str] = (
+        pair.notes
+        if isinstance(pair.notes, list)
+        else [n.strip() for n in pair.notes.split(",") if n.strip()]
+        if pair.notes
+        else []
+    )
     group_name = pair.group.name if pair.group else None
     return SchedulePairRead(
         id=pair.id,
