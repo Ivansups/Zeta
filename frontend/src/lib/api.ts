@@ -264,6 +264,10 @@ export const api = {
     return handleResponse<ApiUser>(res);
   },
 
+  async logout(): Promise<void> {
+    await request("/api/auth/logout", { method: "POST" });
+  },
+
   async getDaySchedule(params: {
     day: string;
     group_name?: string;
