@@ -1,141 +1,117 @@
-# Testing Playbook
+# Руководство по тестированию (Testing Playbook)
 
-How to verify Zeta works — manually and automated. The automated suite is the
-`e2e/` package ([`e2e/README.md`](../e2e/README.md)); this document covers the
-full procedure, including what automation does not cover yet.
+Инструкция по проверке работоспособности Zeta — как в автоматическом, так и в ручном режиме. Автоматизированный сквозной набор тестов реализован в пакете `e2e/` ([`e2e/README.md`](../e2e/README.md)); данный документ описывает полную процедуру тестирования, включая сценарии, пока не охваченные автотестами.
 
 ---
 
-## 1. Prerequisites
+## 1. Предварительные требования
 
-| What | Command | Notes |
+| Компонент | Команда | Примечания |
 |---|---|---|
-| PostgreSQL | `docker compose up -d db` | Port 5432, user/pass/db `zeta` |
-| Migrations | `cd backend && uv run alembic upgrade head` | Must end at `head` |
-| Backend | `cd backend && DEV_LOGIN_ENABLED=true uv run uvicorn backend.main:app --port 8000` | `DEV_LOGIN_ENABLED=true` is **required** for dev login |
-| Frontend | `cd frontend && pnpm dev` | `frontend/.env.local` needs `NEXT_PUBLIC_ENABLE_DEV_LOGIN=true` and `API_URL=http://127.0.0.1:8000` |
+| PostgreSQL | `docker compose up -d db` | Порт 5432, пользователь/пароль/БД: `zeta` |
+| Миграции | `cd backend && uv run alembic upgrade head` | Версия схемы должна быть актуальной (`head`) |
+| Backend | `cd backend && DEV_LOGIN_ENABLED=true uv run uvicorn backend.main:app --port 8000` | Флаг `DEV_LOGIN_ENABLED=true` **обязателен** для тестового входа |
+| Frontend | `cd frontend && pnpm dev` | В `frontend/.env.local` требуются `NEXT_PUBLIC_ENABLE_DEV_LOGIN=true` и `API_URL=http://127.0.0.1:8000` |
 
-Health check before anything else:
+Проверка доступности сервисов перед началом работы:
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8000/health   # 200
 curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/login    # 200
 ```
 
-> **Host matters.** Use one host consistently. The dev server blocks HMR from a
-> host not registered in `allowedDevOrigins`, which looks like HMR errors and a
-> flaky sidebar. Playwright targets `http://localhost:3000`.
+> **Важно использовать один хост.** Всегда используйте один и тот же адрес хоста. Dev-сервер блокирует запросы HMR с адресов, не зарегистрированных в `allowedDevOrigins`, что приводит к ошибкам WebSocket и сбоям в сайдбаре. Тесты Playwright ориентированы на `http://localhost:3000`.
 
 ---
 
-## 2. Automated suites
+## 2. Автоматические наборы тестов
 
-Run all four; every one must be clean.
+Запустите все четыре набора проверок; каждый должен завершиться без ошибок и предупреждений:
 
 ```bash
-# backend
+# backend (линтер, форматтер, проверка типов, тесты)
 cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy . && uv run pytest
 
-# frontend
+# frontend (линтер, проверка типов, юнит-тесты)
 cd frontend && pnpm lint && pnpm typecheck && pnpm test
 
-# theme package (no generated files drift)
+# пакет темы (проверка отсутствия расхождений в сгенерированных токенах и стилях)
 cd packages/theme && node scripts/generate.ts --check
 
-# e2e — backend + frontend must already be running
+# e2e — backend и frontend уже должны быть запущены
 cd e2e && pnpm test
 ```
 
-Expected baseline (as of this branch): backend **205 passed**, frontend
-**102 passed / 22 suites**, e2e **15 passed** (1 setup + 14 chromium).
+Ожидаемый базовый результат:
+- backend: **205 passed**;
+- frontend: **110 passed / 24 suites**;
+- e2e: **19 passed** (1 setup + 18 chromium).
 
-### What e2e covers
+### Что покрывают e2e-тесты
 
-| Spec | Checks |
+| Спецификация | Проверяемая функциональность |
 |---|---|
-| `auth.setup.ts` | Dev-login via the proxy, cookies saved to `playwright/.auth/user.json` |
-| `auth.spec.ts` | Unauthenticated visitor → `/login`; shell renders when signed in; session survives reload |
-| `schedule.spec.ts` | Filters (period/parity/subgroup), week strip, empty state, day↔week switch, every sidebar link |
-| `homework.spec.ts` | Kanban columns (Просрочено/Сегодня/Завтра/Позже), by-day view + week nav, subgroup filter |
-| `settings.spec.ts` | Profile name, dark/light theme on `<html data-theme>`, notifications switch |
-| `admin.spec.ts` | Group-less student sees the create-group form; tab switching |
+| `auth.setup.ts` | Вход через Dev-login через прокси, сохранение кук в `playwright/.auth/user.json` |
+| `auth.spec.ts` | Неавторизованный пользователь перенаправляется на `/login`; отображение рабочей оболочки при входе; сессия сохраняется после перезагрузки страницы |
+| `schedule.spec.ts` | Фильтры (период день/неделя, чётность числитель/знаменатель, подгруппа 1/2/все), лента дней недели, пустое состояние, переключение день↔неделя, все ссылки сайдбара |
+| `homework.spec.ts` | Канбан-колонки (Просрочено / Сегодня / Завтра / Позже), отображение по дням недели + навигация по неделям, фильтр подгрупп |
+| `settings.spec.ts` | Имя профиля, переключение тёмной/светлой темы на `<html data-theme>`, переключатель уведомлений |
+| `admin.spec.ts` | Студент без группы видит форму создания группы; переключение вкладок |
+| `branch-ui.spec.ts` | Редактор расписания (создание и редактирование пар), модальное окно импорта Excel (открытие и закрытие селектора файлов `.xlsx`), вкладка администратора «Все группы» (выбор группы и выпуск инвайта) |
 
-### What e2e does **not** cover (do these manually)
+### Что e2e-тесты НЕ покрывают (проверяется вручную)
 
-- Real Telegram Login Widget / Mini App auth (needs Telegram creds — out of scope
-  for automation; widget runs in an iframe).
-- Invite lifecycle end-to-end **as a second user** (create invite → open link in a
-  fresh browser context → join → appears in the elder's student list).
-- Excel schedule import (`Импорт Excel`): upload `.xlsx`, confirm parsed pairs
-  and the "Расписание успешно импортировано" toast.
-- Homework create/edit/delete, binding a homework to a schedule pair.
-- Role changes (student ↔ helper ↔ elder) and the resulting permission changes.
-- LLM endpoints (`Zeta AI`, `parse`) — need `LLM_API_KEY`; verify with mocks in
-  backend unit tests instead.
+- Настоящая авторизация через Telegram Login Widget / Telegram Mini App (требует реальных учётных данных Telegram; виджет запускается во внешнем `iframe`).
+- Полный сквозной сценарий инвайтов **с участием второго пользователя** (генерация инвайта старостой → открытие ссылки во второй сессии/инкогнито → вступление → появление студента в списке группы).
+- Реальный импорт расписания из Excel (`Импорт Excel`): фактическая загрузка файла `.xlsx`, проверка распарсенных пар в БД и всплывающего тоста «Расписание успешно импортировано».
+- Создание, редактирование и удаление домашних заданий через форму веб-интерфейса, привязка/отвязка ДЗ от пары расписания.
+- Смена ролей пользователей (студент ↔ помощник ↔ староста) и динамическое обновление прав доступа.
+- Эндпоинты интеграции с LLM (`Zeta AI`, `/homework/parse`) — требуют ключ `LLM_API_KEY`; покрываются моками в юнит-тестах бэкенда.
+- Взаимодействие с Telegram-ботом в чате (парсинг текста «ДЗ ...», подтверждение, редактирование и отмена черновика кнопками инлайн-клавиатуры).
 
 ---
 
-## 3. Manual smoke walkthrough
+## 3. Ручной смоук-тест (Manual smoke walkthrough)
 
-Fresh browser, no cookies.
+Выполняется в чистом окне браузера без сохранённых cookies.
 
-1. **Guard** — open `/`. Expect a redirect to `/login`.
-2. **Login** — click *Войти в тестовом режиме (Dev Login)*. Expect redirect to
-   `/`, sidebar shows *Тестовый пользователь · Студент*, the seeded user has no
-   group so the schedule shows *У вас пока нет учебной группы* with a
-   *Создать группу* link.
-3. **Schedule** — toggle *День / Неделя*, *Все / Числитель / Знаменатель*,
-   *Все / Подгруппа 1 / Подгруппа 2*. Click a day in the week strip; it becomes
-   pressed. As a group-less user there are no manage buttons — expected.
-4. **Homework** — open *Задания*. Four kanban columns render. Switch to
-   *По дням недели*: week nav appears with *Текущая неделя*; step back one week
-   and back with *Вернуться к текущей*.
-5. **Admin** — open *Управление*. A group-less student lands on *Создать группу*
-   with the form. Fill a name and submit (do this only on a disposable DB) →
-   toast *Группа «…» успешно создана!*, user becomes elder, tabs switch to
-   *Приглашения*.
-6. **Settings** — open *Настройки*. Profile shows the signed-in name. Click
-   *Тёмная тема* / *Светлая тема* — `document.documentElement.dataset.theme`
-   changes. Toggle *Уведомления*.
-7. **Group flow (needs a second identity)** — as the elder, create an invite for
-   subgroup 1, copy it, open in a **private window** logged in as another
-   dev user, confirm the invite page shows *Вы успешно вступили в группу!* and
-   the new member appears under *Студенты*.
+1. **Защита маршрутов (Guard)** — откройте `/`. Ожидается автоматический редирект на `/login`.
+2. **Вход (Login)** — нажмите кнопку *Войти в тестовом режиме (Dev Login)*. Ожидается редирект на `/`, сайдбар отображает *Тестовый пользователь · Студент*. Если у сидированного пользователя нет группы, в расписании отображается *У вас пока нет учебной группы* со ссылкой *Создать группу*.
+3. **Расписание (Schedule)** — переключите фильтры *День / Неделя*, *Все / Числитель / Знаменатель*, *Все / Подгруппа 1 / Подгруппа 2*. Кликните по дню в ленте недели — он становится выбранным. У пользователя без группы кнопки управления парами отсутствуют.
+4. **Домашние задания (Homework)** — перейдите в раздел *Задания*. Отображаются четыре колонки канбана. Переключитесь на вид *По дням недели*: появляется блок навигации с кнопкой *Текущая неделя*, возможностью переключиться на неделю назад и вернуться обратно.
+5. **Управление (Admin)** — откройте раздел *Управление*. Студент без группы попадает на экран *Создать группу* с формой. Введите название и нажмите кнопку создания (выполняйте только на тестовой БД) → появляется тост *Группа «…» успешно создана!*, роль пользователя повышается до старосты (`elder`), становятся доступны вкладки управления группой (*Приглашения*, *Студенты*, *Помощники*).
+6. **Настройки (Settings)** — откройте раздел *Настройки*. В блоке профиля отображается актуальное имя. Нажмите *Тёмная тема* / *Светлая тема* — атрибут `document.documentElement.dataset.theme` немедленно меняется. Переключите тумблер *Уведомления*.
+7. **Управление расписанием и ДЗ старостой (после создания группы)**:
+   - В разделе *Расписание* нажмите кнопку `+ Пара`: выберите день недели, номер пары, введите предмет и сохраните — пара появляется в сетке.
+   - Нажмите кнопку `Zeta AI` или перейдите к карточке пары и добавьте задание: введите текст задания, дедлайн, выберите подгруппу и сохраните. Задание отображается в расписании и на канбан-доске.
+   - Отредактируйте задание: измените описание или снимите привязку к паре расписания.
+8. **Поток приглашений (требуется вторая сессия)**:
+   - В панели управления старосты создайте инвайт-ссылку для подгруппы 1 и скопируйте её.
+   - Откройте ссылку в **окне инкогнито** (авторизовавшись под вторым тестовым пользователем).
+   - Убедитесь, что страница инвайта отображает *Вы успешно вступили в группу!*, а новый участник появляется в списке вкладки *Студенты* у старосты.
 
-### Inviter / invitee on one machine
+### Несколько пользователей на одном компьютере
 
-`DEV_LOGIN_TELEGRAM_ID` is fixed (default `156587029`), so a second dev user
-needs its own backend run with a different ID, or a manually seeded row. Do not
-expect two dev-login sessions on one backend to be different users.
+Параметр `DEV_LOGIN_TELEGRAM_ID` по умолчанию зафиксирован (`156587029`). Чтобы протестировать двух пользователей параллельно, запустите бэкенд во втором терминале с другим значением `DEV_LOGIN_TELEGRAM_ID` (например, `999002`), либо заранее создайте дополнительную запись в БД. Две попытки Dev-login с одинаковым ID приведут к входу в один и тот же аккаунт.
 
 ---
 
-## 4. Known issues (documented, not fixed)
+## 4. Известные ограничения и особенности
 
-- **Logout button does nothing.** `frontend/src/components/theme-settings.tsx` renders
-  *Выйти из аккаунта* with no `onClick`. Backend `POST /auth/logout` exists and works,
-  but the web app never calls it. Clear cookies manually to log out. Not covered by
-  e2e on purpose.
-- **Parallel `getMe` refresh race.** A page load fires several `/auth/me` calls; on
-  an expired access token, concurrent 401s can each attempt a refresh and one can
-  bounce to `/login` while another renews. Rare (15-min token), mitigated by the
-  refreshed-cookie path, not yet deduped in `frontend/src/lib/api.ts`. e2e sidesteps
-  it by reusing a freshly created `storageState` per run.
-- **`frontend/AGENTS.md` / `CLAUDE.md` are regenerated by `next dev`** and are ignored
-  in git — do not commit them.
-- **Next.js security advisory.** The installed Next.js is flagged by
-  `next upgrade --agent=security`; the dev server prints a reminder on start. Out of
-  scope for this branch.
+- **Кнопка выхода из аккаунта не имеет обработчика.** Компонент `frontend/src/components/theme-settings.tsx` рендерит пункт *Выйти из аккаунта* без `onClick`. На бэкенде эндпоинт `POST /auth/logout` реализован и протестирован, но веб-приложение пока не инициирует этот запрос. Для выхода из аккаунта вручную очистите cookies в браузере. Данная кнопка намеренно исключена из автотестов e2e.
+- **Гонка параллельных вызовов `getMe`.** При первой загрузке страницы происходит несколько одновременных запросов `/auth/me`. Если access-токен истёк (срок жизни 15 минут), конкурирующие 401-ответы могут одновременно попытаться обновить токен через refresh-токен: один из них может завершиться редиректом на `/login`, пока другой обновляет сессию. В e2e-тестах это предотвращается повторным использованием валидного состояния сессии (`storageState`).
+- **Файлы `frontend/AGENTS.md` и `frontend/CLAUDE.md` автоматически пересоздаются сервером `next dev`** и добавлены в `.gitignore` — не фиксируйте их в коммитах.
+- **Предупреждение безопасности Next.js.** Установленная версия Next.js помечается утилитой аудита безопасности; dev-сервер выводит информационное сообщение при запуске.
 
 ---
 
-## 5. When something fails
+## 5. Решение типовых проблем (Troubleshooting)
 
-| Symptom | First check |
+| Симптом | Что проверить в первую очередь |
 |---|---|
-| e2e setup fails clicking *Dev Login* | `DEV_LOGIN_ENABLED=true` on backend, `NEXT_PUBLIC_ENABLE_DEV_LOGIN=true` in `frontend/.env.local`, then restart `pnpm dev` |
-| e2e setup redirected back to `/login` | `POST /api/auth/dev-login` returns non-200 — tail the backend log for the reason |
-| Sidebar shows *Войти через Telegram* while the page body shows data | stale `playwright/.auth/user.json` or the `getMe` race above; delete the file and re-run |
-| `503` / connection refused in e2e | backend or frontend not running on the expected ports; check hosts match |
-| HMR websocket errors in the browser console | host not in `allowedDevOrigins`; switch to `localhost:3000` |
-| Backend tests fail at `test_migrations.py` | DB not at `head` or not reachable — `uv run alembic upgrade head` |
+| В `auth.setup.ts` не удаётся нажать *Dev Login* | Проверьте `DEV_LOGIN_ENABLED=true` на бэкенде и `NEXT_PUBLIC_ENABLE_DEV_LOGIN=true` в `frontend/.env.local`, затем перезапустите `pnpm dev` |
+| Во время setup e2e происходит редирект обратно на `/login` | Запрос `POST /api/auth/dev-login` возвращает статус, отличный от 200 — проверьте логи бэкенда |
+| Сайдбар отображает *Войти через Telegram*, хотя на странице есть данные | Устарел файл `playwright/.auth/user.json` либо произошла описанная выше гонка обновления сессии; удалите файл `playwright/.auth/user.json` и перезапустите тесты |
+| Ошибка `503` или Connection Refused в e2e | Бэкенд или фронтенд не запущены на ожидаемых портах (8000 и 3000); убедитесь, что хосты совпадают |
+| Ошибки HMR WebSocket в консоли браузера | Хост не включён в `allowedDevOrigins`; используйте `http://localhost:3000` |
+| Ошибки тестов бэкенда в `test_migrations.py` | БД не обновлена до актуальной версии или недоступна — выполните `uv run alembic upgrade head` |

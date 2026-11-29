@@ -570,18 +570,18 @@ export function ScheduleDashboard(): React.JSX.Element {
                 style={{
                   padding: "32px 24px",
                   textAlign: "center",
-                  background: "var(--card-bg, #ffffff)",
+                  background: "var(--surface)",
                   borderRadius: "16px",
-                  border: "1px dashed var(--border-color, #e2e8f0)",
+                  border: "1px dashed var(--border)",
                   margin: "12px 0",
                 }}
               >
-                <h2 style={{ fontSize: "18px", marginBottom: "8px" }}>
+                <h2 style={{ fontSize: "18px", marginBottom: "8px", color: "var(--foreground)" }}>
                   У вас пока нет учебной группы
                 </h2>
                 <p
                   style={{
-                    color: "var(--muted, #64748b)",
+                    color: "var(--muted)",
                     maxWidth: "480px",
                     margin: "0 auto 20px",
                     fontSize: "14px",
@@ -591,7 +591,7 @@ export function ScheduleDashboard(): React.JSX.Element {
                   создайте свою группу или перейдите по ссылке-приглашению от старосты.
                 </p>
                 <div style={{ display: "flex", gap: "12px", justifyContent: "center" }}>
-                  <a href="/admin" className="button button-primary">
+                  <a href="/admin?tab=create_group" className="button button-primary">
                     Создать группу
                   </a>
                 </div>

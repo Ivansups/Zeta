@@ -349,4 +349,21 @@ describe("AdminPage", () => {
       "Староста группы успешно назначен",
     );
   });
+  it("selects create_group tab when ?tab=create_group is in URL even for admin", async () => {
+    window.history.pushState({}, "", "/admin?tab=create_group");
+
+    mockedApi.getMe.mockResolvedValue(
+      apiUser({ id: "admin-1", role: "admin", group_id: "group-1" }),
+    );
+
+    render(<AdminPage />);
+
+    expect(
+      await screen.findByRole("heading", { name: "Создать новую учебную группу" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Создать группу" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
 });

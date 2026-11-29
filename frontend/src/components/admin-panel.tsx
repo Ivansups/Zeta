@@ -139,9 +139,15 @@ export function AdminPanel(): React.JSX.Element {
       if (!user) return;
       setCurrentUser(user);
 
+      const urlTab = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("tab") : null;
+
       if (user.role === "admin") {
         setCanManage(true);
-        setActiveTab("all_groups");
+        if (urlTab === "create_group") {
+          setActiveTab("create_group");
+        } else {
+          setActiveTab("all_groups");
+        }
         const groups = await api.listAdminGroups().catch(() => [] as ApiGroupAdminSummary[]);
         setAdminGroups(groups);
         await loadGroupContext(null);
