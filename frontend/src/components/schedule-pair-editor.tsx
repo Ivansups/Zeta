@@ -1,10 +1,13 @@
 "use client";
 
-import { AlertCircle, Trash2, X } from "lucide-react";
+import { AlertCircle, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import type { ApiSchedulePair, ApiSchedulePairCreate, ApiSchedulePairUpdate } from "@/lib/api";
 import { WEEK_DAYS } from "@/lib/week";
+
+import { Modal } from "./ui/modal";
+import { Select } from "./ui/select";
 
 const PAIR_TIMES: Record<number, { start: string; end: string }> = {
   1: { start: "08:30", end: "10:05" },
@@ -125,26 +128,39 @@ function PairFormContent({
   }
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true">
-      <div
-        className="modal-card"
-        style={{ maxWidth: "560px", width: "100%", maxHeight: "90vh", overflowY: "auto" }}
-      >
-        <div className="modal-header">
-          <div>
-            <p className="eyebrow">Конструктор расписания</p>
-            <h2>{initialPair ? "Редактировать пару" : "Новая пара в расписании"}</h2>
-          </div>
-          <button
-            type="button"
-            className="icon-button"
-            onClick={onClose}
-            aria-label="Закрыть"
-          >
-            <X size={18} />
-          </button>
-        </div>
+    <Modal
+      open
+      onClose={onClose}
+      eyebrow="Конструктор расписания"
+      title={initialPair ? "Редактировать пару" : "Новая пара в расписании"}
+      maxWidth="560px"
+      footer={
+        <div className="modal-actions-row">
+          {initialPair && onDelete ? (
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={handleDelete}
+              disabled={saving}
+            >
+              <Trash2 size={16} />
+              Удалить
+            </button>
+          ) : (
+            <div />
+          )}
 
+          <div style={{ display: "flex", gap: "8px" }}>
+            <button type="button" className="button button-secondary" onClick={onClose} disabled={saving}>
+              Отмена
+            </button>
+            <button type="submit" form="pair-form" className="button button-primary" disabled={saving}>
+              {saving ? "Сохранение…" : initialPair ? "Сохранить изменения" : "Добавить пару"}
+            </button>
+          </div>
+        </div>
+      }
+    >
         {error ? (
           <div
             className="error-banner"
@@ -165,39 +181,34 @@ function PairFormContent({
           </div>
         ) : null}
 
-        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+        <form
+          id="pair-form"
+          onSubmit={handleSubmit}
+          style={{ display: "flex", flexDirection: "column", gap: "16px", paddingBottom: "4px" }}
+        >
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
-            <label className="field-label">
+            <div className="field-label">
               <span>День недели</span>
-              <select
-                className="input-select"
+              <Select
+                label="День недели"
                 value={dayOfWeek}
-                onChange={(e) => setDayOfWeek(e.target.value)}
-                style={{ width: "100%", padding: "8px 12px", borderRadius: "8px" }}
-              >
-                {WEEK_DAYS.map((day) => (
-                  <option key={day} value={day}>
-                    {day}
-                  </option>
-                ))}
-              </select>
-            </label>
+                options={WEEK_DAYS.map((day) => ({ value: day, label: day }))}
+                onChange={setDayOfWeek}
+              />
+            </div>
 
-            <label className="field-label">
+            <div className="field-label">
               <span>Номер пары</span>
-              <select
-                className="input-select"
-                value={pairNumber}
-                onChange={(e) => handlePairNumberChange(Number(e.target.value))}
-                style={{ width: "100%", padding: "8px 12px", borderRadius: "8px" }}
-              >
-                {[1, 2, 3, 4, 5, 6, 7].map((num) => (
-                  <option key={num} value={num}>
-                    Пара {num} ({PAIR_TIMES[num]?.start}–{PAIR_TIMES[num]?.end})
-                  </option>
-                ))}
-              </select>
-            </label>
+              <Select
+                label="Номер пары"
+                value={String(pairNumber)}
+                options={[1, 2, 3, 4, 5, 6, 7].map((num) => ({
+                  value: String(num),
+                  label: `Пара ${num} (${PAIR_TIMES[num]?.start}–${PAIR_TIMES[num]?.end})`,
+                }))}
+                onChange={(next) => handlePairNumberChange(Number(next))}
+              />
+            </div>
           </div>
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
@@ -403,41 +414,8 @@ function PairFormContent({
             />
           </label>
 
-          <div style={{ display: "flex", justifyContent: "space-between", gap: "12px", marginTop: "12px" }}>
-            {initialPair && onDelete ? (
-              <button
-                type="button"
-                className="button button-secondary"
-                onClick={handleDelete}
-                disabled={saving}
-                style={{ color: "var(--danger, #ef4444)" }}
-              >
-                <Trash2 size={16} />
-                Удалить
-              </button>
-            ) : <div />}
-
-            <div style={{ display: "flex", gap: "8px" }}>
-              <button
-                type="button"
-                className="button button-secondary"
-                onClick={onClose}
-                disabled={saving}
-              >
-                Отмена
-              </button>
-              <button
-                type="submit"
-                className="button button-primary"
-                disabled={saving}
-              >
-                {saving ? "Сохранение…" : initialPair ? "Сохранить изменения" : "Добавить пару"}
-              </button>
-            </div>
-          </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }
 

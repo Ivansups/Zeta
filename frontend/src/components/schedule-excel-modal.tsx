@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle, Check, CheckCircle2, FileSpreadsheet, Loader2, Upload, X } from "lucide-react";
+import { AlertCircle, Check, CheckCircle2, FileSpreadsheet, Loader2, Upload } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -9,6 +9,8 @@ import {
   type ApiScheduleParseResult,
   type ApiUnresolvedCell,
 } from "@/lib/api";
+
+import { Modal } from "./ui/modal";
 
 export type ScheduleExcelModalProps = {
   open: boolean;
@@ -124,26 +126,13 @@ export function ScheduleExcelModal({
   }
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true">
-      <div
-        className="modal-card"
-        style={{ maxWidth: "680px", width: "100%", maxHeight: "90vh", overflowY: "auto" }}
-      >
-        <div className="modal-header">
-          <div>
-            <p className="eyebrow">Импорт расписания</p>
-            <h2>Загрузка из Excel (.xlsx)</h2>
-          </div>
-          <button
-            type="button"
-            className="icon-button"
-            onClick={onClose}
-            aria-label="Закрыть"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
+    <Modal
+      open
+      onClose={onClose}
+      eyebrow="Импорт расписания"
+      title="Загрузка из Excel (.xlsx)"
+      maxWidth="680px"
+    >
         {error ? (
           <div
             className="error-banner"
@@ -400,7 +389,6 @@ export function ScheduleExcelModal({
             </div>
           </div>
         ) : null}
-      </div>
-    </div>
+    </Modal>
   );
 }
