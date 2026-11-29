@@ -52,3 +52,42 @@ async def test_user_can_be_elder_of_multiple_groups(
     # Check listing elders
     group2_elders = await auth_service.list_group_elders(admin, group2.id)
     assert elder_user.id in [u.id for u in group2_elders]
+
+
+@pytest.mark.asyncio
+async def test_summary_includes_cross_group_elder_when_no_native_elder(
+    db_session: AsyncSession,
+) -> None:
+    auth_service = AuthService(session=db_session, jwt_secret_key="mock_key")
+
+    admin = User(telegram_id=889911, role=RoleEnum.ADMIN.value)
+    db_session.add(admin)
+    await db_session.flush()
+
+    group_native = Group(name=f"ELDER-A-{uuid.uuid4().hex[:6]}")
+    group_cross = Group(name=f"ELDER-B-{uuid.uuid4().hex[:6]}")
+    db_session.add_all([group_native, group_cross])
+    await db_session.flush()
+
+    elder_user = User(
+        telegram_id=889912,
+        role=RoleEnum.ELDER.value,
+        group_id=group_native.id,
+    )
+    db_session.add(elder_user)
+    await db_session.commit()
+
+    # Assign cross-group elder to group_cross
+    await auth_service.add_group_elder(admin, group_cross.id, elder_user.id)
+
+    summaries = await auth_service.list_all_groups_summary(admin)
+    summary_map = {s.id: s for s in summaries}
+
+    native_elder = summary_map[group_native.id].elder
+    assert native_elder is not None
+    assert native_elder.id == elder_user.id
+
+    # group_cross has no native elder, but has a cross-group elder:
+    cross_elder = summary_map[group_cross.id].elder
+    assert cross_elder is not None
+    assert cross_elder.id == elder_user.id

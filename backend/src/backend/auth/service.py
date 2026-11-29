@@ -643,6 +643,19 @@ class AuthService:
         ).scalars()
         elder_by_group = {u.group_id: u for u in elders if u.group_id is not None}
 
+        # Include linked cross-group elders from group_elders
+        # when a group lacks a primary elder
+        cross_elders = (
+            await self.session.execute(
+                select(GroupElder.group_id, User).join(
+                    User, User.id == GroupElder.user_id
+                )
+            )
+        ).all()
+        for group_id, elder_user in cross_elders:
+            if group_id not in elder_by_group:
+                elder_by_group[group_id] = elder_user
+
         helper_links = (
             await self.session.execute(
                 select(GroupHelper.group_id, User).join(
