@@ -322,7 +322,7 @@ async def test_invites_flow_student_helper_curator(
     )
     failed_login = await client.post("/auth/telegram/widget", json=helper_data)
     assert failed_login.status_code == 400
-    assert "revoked" in failed_login.json()["detail"]
+    assert "отозвана" in failed_login.json()["detail"]
 
 
 async def test_transaction_commits_persisted_to_independent_session(
@@ -619,7 +619,7 @@ async def test_join_group_by_invite_and_uuid_token(
     assert role_resp.status_code == 200
     assert role_resp.json()["role"] == "helper"
 
-    # 5. Another user joins using the invite UUID (from list_invites)
+    # 5. The invite UUID is a database identifier, never a usable token
     user3_data = make_widget_auth_data(
         telegram_id=9003, bot_token=test_settings.telegram_bot_token
     )
@@ -631,9 +631,7 @@ async def test_join_group_by_invite_and_uuid_token(
         json={"token": invite_id},
         headers={"Authorization": f"Bearer {user3_access}"},
     )
-    assert join_uuid_resp.status_code == 200
-    assert join_uuid_resp.json()["group_name"] == "SE-101"
-    assert join_uuid_resp.json()["subgroup_number"] == 2
+    assert join_uuid_resp.status_code == 400
 
 
 async def test_dev_login_with_invite_token(

@@ -12,10 +12,72 @@ export type ApiSchedulePair = {
   teacher?: string | null;
   teacher_title?: string | null;
   room?: string | null;
+  building?: string | null;
   is_online: boolean;
   subgroup?: number | null;
   week_parity?: string | null;
   notes?: string[] | null;
+};
+
+export type ApiSchedulePairCreate = {
+  group_id?: string;
+  day_of_week: string;
+  pair_number: number;
+  start_time: string;
+  end_time: string;
+  week_parity?: string;
+  subgroup?: number | null;
+  subject: string;
+  subject_id?: string | null;
+  teacher?: string | null;
+  teacher_title?: string | null;
+  room?: string | null;
+  building?: string | null;
+  is_online?: boolean;
+  lesson_type?: string;
+  notes?: string[];
+};
+
+export type ApiSchedulePairUpdate = Partial<ApiSchedulePairCreate>;
+
+export type ApiUnresolvedCell = {
+  raw_text: string;
+  course: number;
+  group: string;
+  day_of_week: string;
+  pair_number: number;
+  start_time: string;
+  end_time: string;
+  week_parity: string;
+};
+
+export type ApiScheduleParseResult = {
+  lessons: Array<{
+    course: number;
+    direction: string;
+    program?: string | null;
+    group: string;
+    subgroup?: number | null;
+    day_of_week: string;
+    pair_number: number;
+    start_time: string;
+    end_time: string;
+    week_parity: string;
+    subject: string;
+    subject_id?: string | null;
+    teacher?: string | null;
+    teacher_title?: string | null;
+    room?: string | null;
+    is_online: boolean;
+    lesson_type: string;
+    notes: string[];
+    parsed_by: string;
+  }>;
+  unresolved_cells: ApiUnresolvedCell[];
+  total_cells_processed: number;
+  regex_parsed_count: number;
+  llm_parsed_count: number;
+  unresolved_count: number;
 };
 
 export type ApiUser = {
@@ -36,6 +98,17 @@ export type ApiGroup = {
   faculty?: string | null;
   university?: string | null;
   created_at: string;
+};
+
+export type ApiGroupAdminSummary = {
+  id: string;
+  name: string;
+  faculty?: string | null;
+  university?: string | null;
+  created_at: string;
+  elder?: ApiUser | null;
+  helpers: ApiUser[];
+  students_count: number;
 };
 
 export type ApiHomeworkInput = {
@@ -89,10 +162,15 @@ export type ApiInvite = {
   role: string;
   group_id?: string | null;
   subgroup_number?: number | null;
-  token?: string;
+  /** Raw token is returned only once, by the create endpoints. */
+  token?: string | null;
+  /** Empty for invites listed after creation: the raw link is not recoverable. */
   invite_url: string;
+  is_single_use?: boolean;
+  is_revoked?: boolean;
+  activations_count?: number;
   created_at: string;
-  expires_at?: string | null;
+  expires_at: string;
 };
 
 let refreshInFlight: Promise<boolean> | null = null;
@@ -107,9 +185,25 @@ async function refreshSession(): Promise<boolean> {
   return refreshInFlight;
 }
 
+function redirectToLogin(): void {
+  if (
+    typeof window !== "undefined" &&
+    !window.location.pathname.startsWith("/login")
+  ) {
+    // Full reload after the session is gone: it drops stale client caches.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    window.location.href = "/login";
+  }
+}
+
 /**
  * Fetch with a single transparent token refresh on 401.
- * When the refresh token is gone the user is sent back to the login page.
+ *
+ * Several widgets call `/auth/me` at the same moment, so on a cold start they
+ * all get 401. They must share one refresh: `refreshInFlight` guarantees that,
+ * and waiting on it (rather than starting a second refresh per caller) means
+ * exactly one renewal per burst. If the retry still fails after a successful
+ * refresh, the session is genuinely gone and we stop retrying.
  */
 async function request(url: string, init?: RequestInit): Promise<Response> {
   const response = await fetch(url, init);
@@ -118,18 +212,15 @@ async function request(url: string, init?: RequestInit): Promise<Response> {
   }
 
   if (!(await refreshSession())) {
-    if (
-      typeof window !== "undefined" &&
-      !window.location.pathname.startsWith("/login")
-    ) {
-      // Full reload after the session is gone: it drops stale client caches.
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.href = "/login";
-    }
+    redirectToLogin();
     return response;
   }
 
-  return fetch(url, init);
+  const retried = await fetch(url, init);
+  if (retried.status === 401) {
+    redirectToLogin();
+  }
+  return retried;
 }
 
 async function handleResponse<T>(res: Response): Promise<T> {
@@ -173,6 +264,10 @@ export const api = {
     return handleResponse<ApiUser>(res);
   },
 
+  async logout(): Promise<void> {
+    await request("/api/auth/logout", { method: "POST" });
+  },
+
   async getDaySchedule(params: {
     day: string;
     group_name?: string;
@@ -203,6 +298,48 @@ export const api = {
 
     const res = await request(`/api/schedule/week?${query.toString()}`, { method: "GET" });
     return handleResponse<ApiSchedulePair[]>(res);
+  },
+
+  async createSchedulePair(data: ApiSchedulePairCreate): Promise<ApiSchedulePair> {
+    const res = await request("/api/schedule/pairs", jsonInit("POST", data));
+    return handleResponse<ApiSchedulePair>(res);
+  },
+
+  async updateSchedulePair(
+    pairId: string,
+    data: ApiSchedulePairUpdate,
+  ): Promise<ApiSchedulePair> {
+    const res = await request(`/api/schedule/pairs/${pairId}`, jsonInit("PATCH", data));
+    return handleResponse<ApiSchedulePair>(res);
+  },
+
+  async deleteSchedulePair(pairId: string): Promise<void> {
+    const res = await request(`/api/schedule/pairs/${pairId}`, { method: "DELETE" });
+    if (!res.ok) {
+      throw new Error(`Failed to delete schedule pair: ${res.status}`);
+    }
+  },
+
+  async parseScheduleWorkbook(file: File): Promise<ApiScheduleParseResult> {
+    const formData = new FormData();
+    formData.append("file", file);
+    const res = await request("/api/schedule/parse", {
+      method: "POST",
+      body: formData,
+    });
+    return handleResponse<ApiScheduleParseResult>(res);
+  },
+
+  async importScheduleWorkbook(
+    file: File,
+  ): Promise<{ groups_processed: number; pairs_saved: number }> {
+    const formData = new FormData();
+    formData.append("file", file);
+    const res = await request("/api/schedule/import", {
+      method: "POST",
+      body: formData,
+    });
+    return handleResponse<{ groups_processed: number; pairs_saved: number }>(res);
   },
 
   async getHomeworks(params?: {
@@ -250,10 +387,16 @@ export const api = {
     return handleResponse<ApiHomeworkPreview>(res);
   },
 
-  async createStudentInvite(subgroupNumber?: number): Promise<ApiInvite> {
+  async createStudentInvite(
+    subgroupNumber: number,
+    groupId?: string,
+  ): Promise<ApiInvite> {
     const res = await request(
       "/api/auth/invites/student",
-      jsonInit("POST", { subgroup_number: subgroupNumber || null }),
+      jsonInit("POST", {
+        subgroup_number: subgroupNumber,
+        ...(groupId ? { group_id: groupId } : {}),
+      }),
     );
     return handleResponse<ApiInvite>(res);
   },
@@ -292,5 +435,48 @@ export const api = {
       jsonInit("PATCH", { role }),
     );
     return handleResponse<ApiUser>(res);
+  },
+
+  async listAdminGroups(): Promise<ApiGroupAdminSummary[]> {
+    const res = await request("/api/auth/admin/groups", { method: "GET" });
+    return handleResponse<ApiGroupAdminSummary[]>(res);
+  },
+
+  async setGroupElder(groupId: string, userId: string): Promise<ApiUser> {
+    const res = await request(
+      `/api/auth/admin/groups/${groupId}/elder`,
+      jsonInit("PATCH", { user_id: userId }),
+    );
+    return handleResponse<ApiUser>(res);
+  },
+
+  async listGroupHelpers(groupId: string): Promise<ApiUser[]> {
+    const res = await request(`/api/auth/groups/${groupId}/helpers`, { method: "GET" });
+    return handleResponse<ApiUser[]>(res);
+  },
+
+  async addGroupHelper(groupId: string, userId: string): Promise<void> {
+    const res = await request(
+      `/api/auth/groups/${groupId}/helpers`,
+      jsonInit("POST", { user_id: userId }),
+    );
+    if (!res.ok) {
+      throw new Error(`Failed to add helper: ${res.status}`);
+    }
+  },
+
+  async removeGroupHelper(groupId: string, userId: string): Promise<void> {
+    const res = await request(
+      `/api/auth/groups/${groupId}/helpers/${userId}`,
+      { method: "DELETE" },
+    );
+    if (!res.ok) {
+      throw new Error(`Failed to remove helper: ${res.status}`);
+    }
+  },
+
+  async listMyHelperGroups(): Promise<ApiGroup[]> {
+    const res = await request("/api/auth/users/me/helper-groups", { method: "GET" });
+    return handleResponse<ApiGroup[]>(res);
   },
 };

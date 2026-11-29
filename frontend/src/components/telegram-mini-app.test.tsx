@@ -10,6 +10,7 @@ jest.mock("@/lib/api", () => ({
   api: {
     getWeekSchedule: jest.fn(),
     getHomeworks: jest.fn(),
+    getMe: jest.fn(),
   },
 }));
 
@@ -159,6 +160,59 @@ describe("TelegramMiniApp", () => {
       fireEvent.touchEnd(panel, { changedTouches: [{ clientX: 220 }] });
       expect(screen.getByText("Математический анализ")).toBeInTheDocument();
     }
+  });
+
+  it("restores an existing session when Telegram sends no initData", async () => {
+    installTelegramWebApp("");
+    const fetchMock = mockAuthFetch();
+    mockedApi.getMe.mockResolvedValue({
+      id: "user-1",
+      telegram_id: 1,
+      role: "student",
+      group_id: "group-1",
+      group_name: "ИУ5-11Б",
+      subgroup_number: 2,
+      display_name: "Иван Тестов",
+    });
+
+    render(<TelegramMiniApp />);
+
+    expect(
+      await screen.findByRole("heading", { name: "Расписание" }),
+    ).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      "/api/auth/telegram/webapp",
+      expect.anything(),
+    );
+    expect(mockedApi.getWeekSchedule).toHaveBeenCalledWith({
+      group_id: "group-1",
+      subgroup: 2,
+    });
+  });
+
+  it("does not guess a homework pair by subject and lists unbound tasks", async () => {
+    installTelegramWebApp();
+    mockAuthFetch();
+    mockedApi.getHomeworks.mockResolvedValue([
+      {
+        id: "hw-unbound",
+        group_id: "group-1",
+        title: "Лаба 3",
+        description: "Сдать отчёт №3",
+        subject: "Математический анализ",
+        deadline: new Date().toISOString(),
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+    ]);
+
+    render(<TelegramMiniApp />);
+
+    expect(await screen.findByText("Математический анализ")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Без привязки к паре" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Сдать отчёт №3")).toBeInTheDocument();
   });
 
   it("shows the backend validation error and offers a retry", async () => {

@@ -1113,6 +1113,18 @@ a {
   margin-top: auto;
 }
 
+.week-lesson-actions {
+  display: flex;
+  gap: 2px;
+  margin-top: 8px;
+  margin-left: auto;
+}
+
+.week-lesson-actions svg {
+  margin-top: 0;
+  color: var(--muted);
+}
+
 /* =========================================================
    Modal Sheet (Homework Editor)
    ========================================================= */
@@ -1120,19 +1132,32 @@ a {
 .modal-backdrop {
   position: fixed;
   z-index: 50;
-  inset: 0;
-  display: grid;
-  place-items: center;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  overflow: hidden;
   background: rgb(12 13 16 / 55%);
-  padding: 20px;
+  padding: 24px;
   backdrop-filter: blur(12px);
   animation: fade-in var(--duration-fast) ease-out;
 }
 
+/* Fixed ceiling from the viewport, never a percentage of the flex parent:
+   that lets .modal-body shrink and scroll instead of pushing the footer out. */
 .modal-sheet {
-  width: min(100%, 540px);
-  max-height: min(88dvh, 760px);
-  overflow-y: auto;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 540px;
+  max-height: calc(100dvh - 48px);
+  min-height: 0;
+  overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
   background: var(--surface);
@@ -1143,9 +1168,39 @@ a {
 
 .modal-header {
   display: flex;
+  flex-shrink: 0;
   align-items: flex-start;
   justify-content: space-between;
   gap: 20px;
+}
+
+.modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-top: 16px;
+  padding-right: 4px;
+}
+
+.modal-body > form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.modal-footer {
+  flex: 0 0 auto;
+  margin-top: 16px;
+  padding: 16px 0 max(8px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border-soft);
+}
+
+.modal-actions-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .modal-header h2 {
@@ -1203,10 +1258,114 @@ a {
 }
 
 .field-label {
+  display: block;
   font-size: 13px;
   font-weight: 600;
   margin: 0 0 6px;
   color: var(--foreground);
+}
+
+.field-label > span {
+  display: block;
+  margin-bottom: 6px;
+}
+
+.input-text,
+.input-select,
+.field-input {
+  width: 100%;
+  height: 44px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: 14px;
+  padding: 0 12px;
+}
+
+.input-select {
+  cursor: pointer;
+}
+
+.input-text::placeholder,
+.field-input::placeholder {
+  color: var(--muted-soft);
+}
+
+.input-text:focus,
+.input-select:focus,
+.field-input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 18%, transparent);
+  outline: none;
+}
+
+.input-text:disabled,
+.input-select:disabled,
+.field-input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.select {
+  position: relative;
+}
+
+.select-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+}
+
+.select-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select-chevron {
+  flex-shrink: 0;
+  color: var(--muted);
+  transition: transform var(--duration-fast) var(--ease-spring);
+}
+
+.select-trigger[aria-expanded="true"] .select-chevron {
+  transform: rotate(180deg);
+}
+
+.select-list {
+  position: absolute;
+  z-index: 60;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-md);
+}
+
+.select-option {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.select-option.is-active {
+  background: var(--surface-hover);
+}
+
+.select-option.is-selected {
+  font-weight: 600;
+  color: var(--primary);
 }
 
 .editor-form textarea,
@@ -2226,6 +2385,12 @@ a {
   color: var(--accent-green);
 }
 
+.invite-expiry-note {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
 .invite-revoke-btn {
   display: inline-flex;
   min-height: 36px;
@@ -2685,14 +2850,14 @@ a {
     display: none;
   }
   .modal-backdrop {
-    align-items: end;
-    padding: 0;
+    align-items: flex-end;
+    padding: 12px;
   }
   .modal-sheet {
-    width: 100%;
-    max-height: 90dvh;
-    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
-    padding: 24px 20px max(20px, env(safe-area-inset-bottom));
+    max-width: 100%;
+    max-height: calc(100dvh - 24px);
+    border-radius: var(--radius-xl);
+    padding: 20px 16px max(16px, env(safe-area-inset-bottom));
   }
   .modal-actions {
     grid-template-columns: 1fr;

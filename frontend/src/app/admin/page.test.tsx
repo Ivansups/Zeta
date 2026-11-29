@@ -15,6 +15,12 @@ jest.mock("@/lib/api", () => ({
     listUsers: jest.fn(),
     setUserRole: jest.fn(),
     createGroup: jest.fn(),
+    listAdminGroups: jest.fn(),
+    setGroupElder: jest.fn(),
+    listGroupHelpers: jest.fn(),
+    addGroupHelper: jest.fn(),
+    removeGroupHelper: jest.fn(),
+    listMyHelperGroups: jest.fn(),
   },
 }));
 
@@ -49,6 +55,11 @@ describe("AdminPage", () => {
       university: "МГТУ",
       created_at: "2026-11-21T00:00:00Z",
     });
+    mockedApi.listAdminGroups.mockResolvedValue([]);
+    mockedApi.listMyHelperGroups.mockResolvedValue([]);
+    mockedApi.setGroupElder.mockResolvedValue(
+      apiUser({ id: "user-alina", role: "elder" }),
+    );
   });
 
   afterEach(() => {
@@ -110,6 +121,33 @@ describe("AdminPage", () => {
       screen.queryByLabelText("Ссылка для подгруппы 1"),
     ).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Ссылка отозвана");
+  });
+
+  it("treats revoked and expired invites as inactive", async () => {
+    mockedApi.listInvites.mockResolvedValue([
+      apiInvite({
+        id: "invite-revoked",
+        subgroup_number: 1,
+        is_revoked: true,
+        expires_at: "2099-01-01T00:00:00Z",
+      }),
+      apiInvite({
+        id: "invite-expired",
+        subgroup_number: 2,
+        is_revoked: false,
+        expires_at: "2020-01-01T00:00:00Z",
+      }),
+    ]);
+
+    render(<AdminPage />);
+
+    expect(
+      await screen.findByRole("button", { name: "Создать ссылку для подгруппы 1" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Создать ссылку для подгруппы 2" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Ссылка активна/)).not.toBeInTheDocument();
   });
 
   it("lists students from the API and transfers the head role", async () => {
@@ -202,6 +240,130 @@ describe("AdminPage", () => {
     });
     expect(await screen.findByRole("status")).toHaveTextContent(
       "Группа «IU5-11B» успешно создана! Вы назначены старостой.",
+    );
+  });
+
+  it("asks an admin to pick a group context before creating invites", async () => {
+    mockedApi.getMe.mockResolvedValue(
+      apiUser({ id: "admin-1", role: "admin", group_id: null }),
+    );
+    const user = userEvent.setup();
+
+    render(<AdminPage />);
+
+    await screen.findByRole("tab", { name: "Все группы" });
+    await user.click(screen.getByRole("tab", { name: "Приглашения" }));
+
+    expect(
+      screen.getByText(/Приглашения создаются в контексте группы/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Создать ссылку для подгруппы 1" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("creates invites for the group selected by an admin", async () => {
+    mockedApi.getMe.mockResolvedValue(
+      apiUser({ id: "admin-1", role: "admin", group_id: null }),
+    );
+    mockedApi.listAdminGroups.mockResolvedValue([
+      {
+        id: "group-2",
+        name: "ИУ5-12Б",
+        faculty: "ИУ",
+        university: "МГТУ",
+        created_at: "2026-11-20T00:00:00Z",
+        elder: null,
+        helpers: [],
+        students_count: 22,
+      },
+    ]);
+    const user = userEvent.setup();
+
+    render(<AdminPage />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Выбрать группу ИУ5-12Б" }),
+    );
+    await user.click(screen.getByRole("tab", { name: "Приглашения" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Создать ссылку для подгруппы 1" }),
+    );
+
+    expect(mockedApi.createStudentInvite).toHaveBeenCalledWith(1, "group-2");
+  });
+
+  it("shows all_groups tab for admin and allows switching active group context and appointing elder", async () => {
+    mockedApi.getMe.mockResolvedValue(
+      apiUser({ id: "admin-1", role: "admin", display_name: "Иван Суперадмин" }),
+    );
+    mockedApi.listAdminGroups.mockResolvedValue([
+      {
+        id: "group-1",
+        name: "ИУ5-11Б",
+        faculty: "ИУ",
+        university: "МГТУ",
+        created_at: "2026-11-20T00:00:00Z",
+        elder: apiUser({ id: "elder-1", role: "elder", display_name: "Староста Иван" }),
+        helpers: [apiUser({ id: "helper-1", role: "helper", display_name: "Хелпер Петр" })],
+        students_count: 25,
+      },
+      {
+        id: "group-2",
+        name: "ИУ5-12Б",
+        faculty: "ИУ",
+        university: "МГТУ",
+        created_at: "2026-11-20T00:00:00Z",
+        elder: null,
+        helpers: [],
+        students_count: 22,
+      },
+    ]);
+
+    const user = userEvent.setup();
+    render(<AdminPage />);
+
+    expect(await screen.findByRole("tab", { name: "Все группы" })).toBeInTheDocument();
+    expect(await screen.findByText("ИУ5-11Б")).toBeInTheDocument();
+    expect(await screen.findByText("ИУ5-12Б")).toBeInTheDocument();
+    expect(screen.getByText("Староста Иван")).toBeInTheDocument();
+    expect(screen.getByText("Хелпер Петр")).toBeInTheDocument();
+
+    // Select group 2
+    const manageBtn = screen.getByRole("button", { name: "Выбрать группу ИУ5-12Б" });
+    await user.click(manageBtn);
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Выбрана активная группа для управления",
+    );
+
+    // Appoint elder
+    const changeElderBtn = screen.getByRole("button", { name: "Сменить старосту ИУ5-12Б" });
+    await user.click(changeElderBtn);
+
+    const input = screen.getByLabelText("UUID нового старосты");
+    await user.type(input, "student-uuid-123");
+    await user.click(screen.getByRole("button", { name: "Назначить" }));
+
+    expect(mockedApi.setGroupElder).toHaveBeenCalledWith("group-2", "student-uuid-123");
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Староста группы успешно назначен",
+    );
+  });
+  it("selects create_group tab when ?tab=create_group is in URL even for admin", async () => {
+    window.history.pushState({}, "", "/admin?tab=create_group");
+
+    mockedApi.getMe.mockResolvedValue(
+      apiUser({ id: "admin-1", role: "admin", group_id: "group-1" }),
+    );
+
+    render(<AdminPage />);
+
+    expect(
+      await screen.findByRole("heading", { name: "Создать новую учебную группу" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Создать группу" })).toHaveAttribute(
+      "aria-selected",
+      "true",
     );
   });
 });

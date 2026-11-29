@@ -24,6 +24,7 @@ type TelegramWebAppAuthResponse = {
   user: {
     display_name?: string | null;
     group_id?: string | null;
+    subgroup_number?: number | null;
   };
 };
 
@@ -57,11 +58,8 @@ const DEFAULT_DAY_INDEX = Math.max(
 );
 
 function mapApiPairToLesson(pair: ApiSchedulePair, homeworks: ApiHomework[]): Lesson {
-  const matchingHw = homeworks.find(
-    (hw) =>
-      hw.schedule_pair_id === pair.id ||
-      (hw.subject?.toLowerCase() === pair.subject.toLowerCase())
-  );
+  // Never guess by subject: a task without a pair is shown separately.
+  const matchingHw = homeworks.find((hw) => hw.schedule_pair_id === pair.id);
 
   const kindMap: Record<string, "Лекция" | "Практика" | "Лабораторная"> = {
     "лек": "Лекция",
@@ -108,49 +106,86 @@ export function TelegramMiniApp(): React.JSX.Element {
   const [initData, setInitData] = useState<string | null>(null);
   const [dayIndex, setDayIndex] = useState(DEFAULT_DAY_INDEX);
   const [realLessons, setRealLessons] = useState<Lesson[]>([]);
+  const [unboundHomeworks, setUnboundHomeworks] = useState<ApiHomework[]>([]);
+  const [loadError, setLoadError] = useState("");
   const touchStartX = useRef<number | null>(null);
 
-  const authenticate = useCallback(async (rawInitData: string): Promise<void> => {
-    setStatus("authenticating");
-    setErrorMessage("");
-
-    try {
-      const response = await fetch("/api/auth/telegram/webapp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ init_data: rawInitData }),
-      });
-
-      if (!response.ok) {
-        const errorData = (await response.json().catch(() => ({}))) as {
-          detail?: string;
-        };
-        throw new Error(
-          errorData.detail || "Не удалось авторизоваться через Telegram",
-        );
-      }
-
-      const data = (await response.json()) as TelegramWebAppAuthResponse;
-      setUserName(data.user?.display_name || "Студент");
-      setStatus("ready");
-
+  const loadLessons = useCallback(
+    async (groupId?: string | null, subgroup?: number | null): Promise<void> => {
+      setLoadError("");
       try {
         const [pairs, homeworks] = await Promise.all([
-          api
-            .getWeekSchedule({ group_id: data.user?.group_id || undefined })
-            .catch(() => []),
-          api.getHomeworks({ group_id: data.user?.group_id || undefined }).catch(() => []),
+          api.getWeekSchedule({
+            group_id: groupId || undefined,
+            subgroup: subgroup || undefined,
+          }),
+          api.getHomeworks({
+            group_id: groupId || undefined,
+            subgroup: subgroup || undefined,
+          }),
         ]);
+        const pairIds = new Set(pairs.map((pair) => pair.id));
+        const boundIds = new Set(
+          homeworks
+            .filter((hw) => hw.schedule_pair_id && pairIds.has(hw.schedule_pair_id))
+            .map((hw) => hw.id),
+        );
+
         setRealLessons(pairs.map((p) => mapApiPairToLesson(p, homeworks)));
+        setUnboundHomeworks(homeworks.filter((hw) => !boundIds.has(hw.id)));
       } catch {
+        setLoadError("Не удалось загрузить расписание. Потяните экран вниз, чтобы повторить.");
       }
-    } catch (error: unknown) {
-      setErrorMessage(
-        error instanceof Error ? error.message : "Ошибка авторизации через Telegram",
-      );
-      setStatus("error");
+    },
+    [],
+  );
+
+  const authenticate = useCallback(
+    async (rawInitData: string): Promise<void> => {
+      setStatus("authenticating");
+      setErrorMessage("");
+
+      try {
+        const response = await fetch("/api/auth/telegram/webapp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ init_data: rawInitData }),
+        });
+
+        if (!response.ok) {
+          const errorData = (await response.json().catch(() => ({}))) as {
+            detail?: string;
+          };
+          throw new Error(
+            errorData.detail || "Не удалось авторизоваться через Telegram",
+          );
+        }
+
+        const data = (await response.json()) as TelegramWebAppAuthResponse;
+        setUserName(data.user?.display_name || "Студент");
+        setStatus("ready");
+        await loadLessons(data.user?.group_id, data.user?.subgroup_number);
+      } catch (error: unknown) {
+        setErrorMessage(
+          error instanceof Error ? error.message : "Ошибка авторизации через Telegram",
+        );
+        setStatus("error");
+      }
+    },
+    [loadLessons],
+  );
+
+  /** Reuse a still-valid cookie session when Telegram sends no initData. */
+  const restoreSession = useCallback(async (): Promise<boolean> => {
+    const me = await api.getMe();
+    if (!me) {
+      return false;
     }
-  }, []);
+    setUserName(me.display_name || "Студент");
+    setStatus("ready");
+    await loadLessons(me.group_id, me.subgroup_number);
+    return true;
+  }, [loadLessons]);
 
   useEffect(() => {
     let cancelled = false;
@@ -175,6 +210,9 @@ export function TelegramMiniApp(): React.JSX.Element {
       webApp.expand?.();
 
       if (!webApp.initData) {
+        if (await restoreSession()) {
+          return;
+        }
         setErrorMessage(
           "Telegram не передал данные авторизации. Перезапустите Mini App.",
         );
@@ -191,7 +229,7 @@ export function TelegramMiniApp(): React.JSX.Element {
     return () => {
       cancelled = true;
     };
-  }, [authenticate]);
+  }, [authenticate, restoreSession]);
 
   const selectedDay = miniAppDays[dayIndex];
   const dayLessons = useMemo(
@@ -327,6 +365,12 @@ export function TelegramMiniApp(): React.JSX.Element {
             </div>
           </header>
 
+          {loadError ? (
+            <div className="tg-empty-state" role="alert">
+              <p>{loadError}</p>
+            </div>
+          ) : null}
+
           <div className="cards-stack">
             {dayLessons.length ? (
               dayLessons.map((lesson) => (
@@ -338,6 +382,18 @@ export function TelegramMiniApp(): React.JSX.Element {
               </div>
             )}
           </div>
+
+          {unboundHomeworks.length ? (
+            <section className="cards-stack" aria-label="Задания без пары">
+              <h2>Без привязки к паре</h2>
+              {unboundHomeworks.map((homework) => (
+                <article key={homework.id} className="lesson-card">
+                  <h3>{homework.title}</h3>
+                  <p>{homework.description}</p>
+                </article>
+              ))}
+            </section>
+          ) : null}
         </section>
       </main>
     </div>
