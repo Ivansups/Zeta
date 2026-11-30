@@ -44,55 +44,57 @@ test.describe("invite links", () => {
     const groupName = `UI-INVITE-JOIN-${seed}`;
 
     const elderContext = await browser.newContext({ storageState: undefined });
-    const elderPage = await elderContext.newPage();
-    await loginAsUser(elderPage, elderId);
-    await createGroupViaUi(elderPage, groupName);
-
-    await elderPage.goto("/admin");
-    await elderPage.getByRole("tab", { name: "Приглашения" }).click();
-    const panel = elderPage.locator("#invites-panel");
-    await panel
-      .getByRole("button", { name: /Создать (новую )?ссылку для подгруппы 1/ })
-      .click();
-
-    const input = panel.getByLabel("Ссылка для подгруппы 1");
-    await expect(input).toBeVisible();
-    const inviteUrl = await input.inputValue();
-    const parsed = new URL(inviteUrl);
-    const token =
-      parsed.hostname === "t.me"
-        ? (parsed.searchParams.get("start") ?? "").replace(/^invite_/, "")
-        : (parsed.pathname.split("/").filter(Boolean).pop() ?? "");
-    expect(token).not.toBe("");
-    const webInviteUrl = `${new URL(elderPage.url()).origin}/invite/${token}`;
-
     const studentContext = await browser.newContext({ storageState: undefined });
-    const studentPage = await studentContext.newPage();
-    await loginAsUser(studentPage, studentId);
+    try {
+      const elderPage = await elderContext.newPage();
+      await loginAsUser(elderPage, elderId);
+      await createGroupViaUi(elderPage, groupName);
 
-    await studentPage.goto(webInviteUrl);
-    await expect(
-      studentPage.getByRole("heading", { name: groupName }),
-    ).toBeVisible();
-    await studentPage
-      .getByRole("button", { name: "Присоединиться к группе" })
-      .click();
-    await expect(
-      studentPage.getByText("Вы успешно вступили в группу!"),
-    ).toBeVisible();
-    await expect(
-      studentPage.getByText(`Группа: «${groupName}» (подгруппа 1)`),
-    ).toBeVisible();
+      await elderPage.goto("/admin");
+      await elderPage.getByRole("tab", { name: "Приглашения" }).click();
+      const panel = elderPage.locator("#invites-panel");
+      await panel
+        .getByRole("button", { name: /Создать (новую )?ссылку для подгруппы 1/ })
+        .click();
 
-    await elderPage.goto("/admin");
-    await elderPage.getByRole("tab", { name: "Студенты" }).click();
-    await expect(
-      elderPage.getByRole("listitem", {
-        name: `Тестовый пользователь ${studentId}`,
-      }),
-    ).toBeVisible();
+      const input = panel.getByLabel("Ссылка для подгруппы 1");
+      await expect(input).toBeVisible();
+      const inviteUrl = await input.inputValue();
+      const parsed = new URL(inviteUrl);
+      const token =
+        parsed.hostname === "t.me"
+          ? (parsed.searchParams.get("start") ?? parsed.searchParams.get("startapp") ?? "").replace(/^invite_/, "")
+          : (parsed.pathname.split("/").filter(Boolean).pop() ?? "");
+      expect(token).not.toBe("");
+      const webInviteUrl = `${new URL(elderPage.url()).origin}/invite/${token}`;
 
-    await elderContext.close();
-    await studentContext.close();
+      const studentPage = await studentContext.newPage();
+      await loginAsUser(studentPage, studentId);
+
+      await studentPage.goto(webInviteUrl);
+      await expect(
+        studentPage.getByRole("heading", { name: groupName }),
+      ).toBeVisible();
+      await studentPage
+        .getByRole("button", { name: "Присоединиться к группе" })
+        .click();
+      await expect(
+        studentPage.getByText("Вы успешно вступили в группу!"),
+      ).toBeVisible();
+      await expect(
+        studentPage.getByText(`Группа: «${groupName}» (подгруппа 1)`),
+      ).toBeVisible();
+
+      await elderPage.goto("/admin");
+      await elderPage.getByRole("tab", { name: "Студенты" }).click();
+      await expect(
+        elderPage.getByRole("listitem", {
+          name: `Тестовый пользователь ${studentId}`,
+        }),
+      ).toBeVisible();
+    } finally {
+      await elderContext.close();
+      await studentContext.close();
+    }
   });
 });

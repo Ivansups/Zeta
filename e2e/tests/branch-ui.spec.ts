@@ -51,7 +51,6 @@ async function selectDropdown(
 
 test.describe("schedule pair editor", () => {
   test("creates a pair and shows it in the week schedule", async ({ page }) => {
-    await loginViaUi(page);
     const groupName = `UI-PAIR-${Date.now()}`;
     await createGroupViaUi(page, groupName);
 
@@ -78,7 +77,6 @@ test.describe("schedule pair editor", () => {
   });
 
   test("edits an existing pair", async ({ page }) => {
-    await loginViaUi(page);
     const groupName = `UI-EDIT-${Date.now()}`;
     await createGroupViaUi(page, groupName);
 
