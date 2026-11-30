@@ -52,6 +52,7 @@ services:
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_TELEGRAM_BOT_USERNAME: ${NEXT_PUBLIC_TELEGRAM_BOT_USERNAME:-}
+        NEXT_PUBLIC_TELEGRAM_MINI_APP_NAME: ${NEXT_PUBLIC_TELEGRAM_MINI_APP_NAME:-}
         NEXT_PUBLIC_ENABLE_DEV_LOGIN: ${NEXT_PUBLIC_ENABLE_DEV_LOGIN:-false}
     container_name: zeta-frontend
     restart: unless-stopped

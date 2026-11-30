@@ -173,6 +173,13 @@ export type ApiInvite = {
   expires_at: string;
 };
 
+export type ApiInvitePreview = {
+  group_name?: string | null;
+  subgroup_number?: number | null;
+  role: string;
+  expires_at: string;
+};
+
 let refreshInFlight: Promise<boolean> | null = null;
 
 async function refreshSession(): Promise<boolean> {
@@ -190,9 +197,13 @@ function redirectToLogin(): void {
     typeof window !== "undefined" &&
     !window.location.pathname.startsWith("/login")
   ) {
+    const returnTo = window.location.pathname + window.location.search;
+    const target =
+      returnTo && returnTo !== "/"
+        ? `/login?return_to=${encodeURIComponent(returnTo)}`
+        : "/login";
     // Full reload after the session is gone: it drops stale client caches.
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    window.location.href = "/login";
+    window.location.href = target;
   }
 }
 
@@ -205,19 +216,25 @@ function redirectToLogin(): void {
  * exactly one renewal per burst. If the retry still fails after a successful
  * refresh, the session is genuinely gone and we stop retrying.
  */
-async function request(url: string, init?: RequestInit): Promise<Response> {
+async function request(
+  url: string,
+  init?: RequestInit,
+  options?: { skipAuthRedirect?: boolean },
+): Promise<Response> {
   const response = await fetch(url, init);
   if (response.status !== 401) {
     return response;
   }
 
   if (!(await refreshSession())) {
-    redirectToLogin();
+    if (!options?.skipAuthRedirect) {
+      redirectToLogin();
+    }
     return response;
   }
 
   const retried = await fetch(url, init);
-  if (retried.status === 401) {
+  if (retried.status === 401 && !options?.skipAuthRedirect) {
     redirectToLogin();
   }
   return retried;
@@ -244,7 +261,11 @@ function jsonInit(method: string, body?: unknown): RequestInit {
 export const api = {
   async getMe(): Promise<ApiUser | null> {
     try {
-      const res = await request("/api/auth/me", { method: "GET" });
+      const res = await request(
+        "/api/auth/me",
+        { method: "GET" },
+        { skipAuthRedirect: true },
+      );
       if (res.status === 401) {
         return null;
       }
@@ -406,6 +427,20 @@ export const api = {
     return handleResponse<ApiInvite[]>(res);
   },
 
+  async createRoleInvite(
+    role: "helper" | "curator",
+    groupId?: string,
+  ): Promise<ApiInvite> {
+    const res = await request(
+      "/api/auth/invites/role",
+      jsonInit("POST", {
+        role,
+        ...(groupId ? { group_id: groupId } : {}),
+      }),
+    );
+    return handleResponse<ApiInvite>(res);
+  },
+
   async revokeInvite(inviteId: string): Promise<void> {
     const res = await request(`/api/auth/invites/${inviteId}`, { method: "DELETE" });
     if (!res.ok) {
@@ -419,6 +454,14 @@ export const api = {
       jsonInit("POST", { token: inviteToken }),
     );
     return handleResponse<ApiUser>(res);
+  },
+
+  async previewInvite(inviteToken: string): Promise<ApiInvitePreview> {
+    const res = await request(
+      "/api/auth/invites/preview",
+      jsonInit("POST", { token: inviteToken }),
+    );
+    return handleResponse<ApiInvitePreview>(res);
   },
 
   async listUsers(): Promise<ApiUser[]> {

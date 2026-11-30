@@ -24,7 +24,8 @@ pnpm theme:check   # проверить рассинхрон (запускает
 | Переменная / ARG | По умолчанию | Описание |
 |---|---|---|
 | `API_URL` | `http://localhost:8000` | Базовый URL бэкенда для Route Handler прокси (`src/app/api/...`) |
-| `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME` | *пусто* | Имя Telegram-бота для виджета авторизации (Next.js build ARG / ENV) |
+| `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME` | *пусто* | Имя Telegram-бота: виджет авторизации и deep-link инвайтов (Next.js build ARG / ENV) |
+| `NEXT_PUBLIC_TELEGRAM_MINI_APP_NAME` | *пусто* | Короткое имя Mini App из BotFather; включает ссылку `t.me/<bot>/<app>?startapp=…` в карточке инвайта |
 | `NEXT_PUBLIC_ENABLE_DEV_LOGIN` | `false` | Включение тестового входа в dev-режиме (Next.js build ARG / ENV) |
 | `PORT` | `3000` | Порт HTTP-сервера |
 | `HOSTNAME` | `0.0.0.0` | Хост HTTP-сервера |

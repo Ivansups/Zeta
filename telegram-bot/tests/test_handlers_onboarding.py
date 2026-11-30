@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -11,6 +12,8 @@ from aiogram.types import (
 )
 from pydantic import SecretStr
 
+from telegram_bot.api_models import InvitePreview
+from telegram_bot.client import BackendAPIError, BackendClient, BackendClientError
 from telegram_bot.config import Settings
 from telegram_bot.handlers.fallback import unknown_message_handler
 from telegram_bot.handlers.onboarding import (
@@ -40,8 +43,17 @@ def mock_message() -> MagicMock:
     return message
 
 
-async def test_start_handler(mock_message: MagicMock, dummy_settings: Settings) -> None:
-    await start_handler(mock_message, dummy_settings)
+@pytest.fixture
+def backend_client() -> AsyncMock:
+    return AsyncMock(spec=BackendClient)
+
+
+async def test_start_handler(
+    mock_message: MagicMock,
+    dummy_settings: Settings,
+    backend_client: AsyncMock,
+) -> None:
+    await start_handler(mock_message, dummy_settings, backend_client)
 
     mock_message.answer.assert_called_once()
     args, kwargs = mock_message.answer.call_args
@@ -60,11 +72,13 @@ async def test_start_handler(mock_message: MagicMock, dummy_settings: Settings) 
 
 
 async def test_start_handler_escapes_user_name(
-    mock_message: MagicMock, dummy_settings: Settings
+    mock_message: MagicMock,
+    dummy_settings: Settings,
+    backend_client: AsyncMock,
 ) -> None:
     mock_message.from_user.full_name = "<b>Иван</b> & Co"
 
-    await start_handler(mock_message, dummy_settings)
+    await start_handler(mock_message, dummy_settings, backend_client)
 
     text = mock_message.answer.call_args.args[0]
     assert "&lt;b&gt;Иван&lt;/b&gt; &amp; Co" in text
@@ -72,11 +86,11 @@ async def test_start_handler_escapes_user_name(
 
 
 async def test_start_handler_uses_plain_link_in_group_chat(
-    mock_message: MagicMock, dummy_settings: Settings
+    mock_message: MagicMock, dummy_settings: Settings, backend_client: AsyncMock
 ) -> None:
     mock_message.chat.type = ChatType.GROUP
 
-    await start_handler(mock_message, dummy_settings)
+    await start_handler(mock_message, dummy_settings, backend_client)
 
     reply_markup = mock_message.answer.call_args.kwargs["reply_markup"]
     button = reply_markup.inline_keyboard[0][0]
@@ -120,21 +134,121 @@ async def test_unknown_message_handler(mock_message: MagicMock) -> None:
 
 
 async def test_start_handler_with_invite_deep_link(
-    mock_message: MagicMock, dummy_settings: Settings
+    mock_message: MagicMock,
+    dummy_settings: Settings,
+    backend_client: AsyncMock,
 ) -> None:
     from aiogram.filters import CommandObject
 
+    backend_client.preview_invite.return_value = InvitePreview(
+        group_name="ИУ5-11Б",  # noqa: RUF001
+        subgroup_number=1,
+        role="student",
+        expires_at=datetime(2026, 12, 8, tzinfo=UTC),
+    )
     cmd = CommandObject(prefix="/", command="start", args="invite_secret123")
-    await start_handler(mock_message, dummy_settings, command=cmd)
+    await start_handler(mock_message, dummy_settings, backend_client, command=cmd)
 
+    backend_client.preview_invite.assert_awaited_once_with("secret123")
     mock_message.answer.assert_called_once()
     args, kwargs = mock_message.answer.call_args
     text = args[0] if args else kwargs.get("text", "")
-    assert "приглашению" in text
+    assert "ИУ5-11Б" in text  # noqa: RUF001
+    assert "подгруппа 1" in text
+    assert "08.12.2026" in text
 
     reply_markup = kwargs.get("reply_markup")
-    assert any(
-        button.url == "https://test.zeta.local/invite/secret123"
-        for row in reply_markup.inline_keyboard
-        for button in row
+    buttons = [button for row in reply_markup.inline_keyboard for button in row]
+    join_button = next(button for button in buttons if button.web_app)
+    assert join_button.web_app.url == (
+        "https://test.zeta.local/tg-app?invite=secret123"
     )
+    assert any(
+        button.url == "https://test.zeta.local/invite/secret123" for button in buttons
+    )
+
+
+async def test_start_handler_with_invalid_invite(
+    mock_message: MagicMock,
+    dummy_settings: Settings,
+    backend_client: AsyncMock,
+) -> None:
+    from aiogram.filters import CommandObject
+
+    backend_client.preview_invite.side_effect = BackendAPIError(
+        400, "Ссылка-приглашение недействительна или отозвана"
+    )
+    cmd = CommandObject(prefix="/", command="start", args="invite_broken")
+    await start_handler(mock_message, dummy_settings, backend_client, command=cmd)
+
+    args, kwargs = mock_message.answer.call_args
+    text = args[0] if args else kwargs.get("text", "")
+    assert "недействительна" in text
+    assert kwargs.get("reply_markup") is None
+
+
+async def test_start_handler_with_unreachable_backend_keeps_fallback(
+    mock_message: MagicMock,
+    dummy_settings: Settings,
+    backend_client: AsyncMock,
+) -> None:
+    from aiogram.filters import CommandObject
+
+    backend_client.preview_invite.side_effect = BackendClientError("timeout")
+    cmd = CommandObject(prefix="/", command="start", args="invite_secret123")
+    await start_handler(mock_message, dummy_settings, backend_client, command=cmd)
+
+    args, kwargs = mock_message.answer.call_args
+    text = args[0] if args else kwargs.get("text", "")
+    assert "Не удалось проверить" in text  # noqa: RUF001
+    reply_markup = kwargs.get("reply_markup")
+    assert isinstance(reply_markup, InlineKeyboardMarkup)
+
+
+async def test_start_handler_ignores_non_invite_args(
+    mock_message: MagicMock,
+    dummy_settings: Settings,
+    backend_client: AsyncMock,
+) -> None:
+    from aiogram.filters import CommandObject
+
+    cmd = CommandObject(prefix="/", command="start", args="help_something")
+    await start_handler(mock_message, dummy_settings, backend_client, command=cmd)
+
+    backend_client.preview_invite.assert_not_called()
+    text = mock_message.answer.call_args.args[0]
+    assert "Я бот платформы" in text
+
+
+async def test_start_handler_server_error_reports_temporary_failure(
+    mock_message: MagicMock,
+    dummy_settings: Settings,
+    backend_client: AsyncMock,
+) -> None:
+    from aiogram.filters import CommandObject
+
+    backend_client.preview_invite.side_effect = BackendAPIError(
+        500, "Internal Server Error"
+    )
+    cmd = CommandObject(prefix="/", command="start", args="invite_secret123")
+    await start_handler(mock_message, dummy_settings, backend_client, command=cmd)
+
+    text = mock_message.answer.call_args.args[0]
+    assert "временно недоступен" in text.lower()
+    assert "недействительна" not in text.lower()
+
+
+async def test_start_handler_in_group_chat_prompts_private_chat(
+    mock_message: MagicMock,
+    dummy_settings: Settings,
+    backend_client: AsyncMock,
+) -> None:
+    from aiogram.filters import CommandObject
+
+    mock_message.chat.type = ChatType.GROUP
+    cmd = CommandObject(prefix="/", command="start", args="invite_secret123")
+    await start_handler(mock_message, dummy_settings, backend_client, command=cmd)
+
+    backend_client.preview_invite.assert_not_called()
+    text = mock_message.answer.call_args.args[0]
+    assert "личные сообщения" in text.lower()

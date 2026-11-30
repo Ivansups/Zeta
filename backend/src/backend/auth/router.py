@@ -36,6 +36,8 @@ from backend.auth.schemas import (
     GroupHelperAddRequest,
     GroupHelperResponse,
     GroupResponse,
+    InvitePreviewRequest,
+    InvitePreviewResponse,
     InviteResponse,
     JoinGroupRequest,
     RoleInviteCreateRequest,
@@ -274,18 +276,37 @@ async def login_dev(
     service: Annotated[AuthService, Depends(get_auth_service)],
     settings: Annotated[Settings, Depends(get_settings)],
     payload: DevLoginRequest | None = None,
+    x_client_type: Annotated[str | None, Header(alias="X-Client-Type")] = None,
 ) -> TokenResponse:
     """Local development login that never requires Telegram credentials."""
-    if not settings.dev_login_enabled or settings.environment.lower() == "production":
+    if not settings.dev_login_enabled or settings.environment.strip().lower() in (
+        "production",
+        "prod",
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Dev login is disabled",
         )
 
     invite_token = payload.invite_token if payload else None
+    custom_telegram_id = payload.telegram_id if payload else None
+    admin_ids = {
+        int(x) for x in (settings.admin_telegram_ids or "").split() if x.isdigit()
+    }
+    if custom_telegram_id is not None and custom_telegram_id in admin_ids:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Dev login with bootstrap admin telegram_id is forbidden",
+        )
+    telegram_id = custom_telegram_id or settings.dev_login_telegram_id
+    display_name = (
+        f"Тестовый пользователь {telegram_id}"
+        if custom_telegram_id is not None
+        else "Тестовый пользователь"
+    )
     user, access_token, raw_refresh = await service.get_or_create_user(
-        telegram_id=settings.dev_login_telegram_id,
-        display_name="Тестовый пользователь",
+        telegram_id=telegram_id,
+        display_name=display_name,
         username="dev_login",
         invite_token=invite_token,
         user_agent=request.headers.get("user-agent"),
@@ -300,9 +321,7 @@ async def login_dev(
     )
     return TokenResponse(
         access_token=access_token,
-        refresh_token=_refresh_token_for_body(
-            raw_refresh, request.headers.get("X-Client-Type")
-        ),
+        refresh_token=_refresh_token_for_body(raw_refresh, x_client_type),
         user=UserResponse.model_validate(user),
     )
 
@@ -700,6 +719,27 @@ async def create_role_invite(
     resp.invite_url = invite_url
     resp.token = raw_token
     return resp
+
+
+@router.post("/invites/preview", response_model=InvitePreviewResponse)
+async def preview_invite(
+    payload: InvitePreviewRequest,
+    service: Annotated[AuthService, Depends(get_auth_service)],
+) -> InvitePreviewResponse:
+    """Describe an invite before joining; never consumes it."""
+    try:
+        invite, group_name = await service.preview_invite(payload.token)
+    except ValueError as err:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(err),
+        ) from err
+    return InvitePreviewResponse(
+        group_name=group_name,
+        subgroup_number=invite.subgroup_number,
+        role=invite.role,
+        expires_at=invite.expires_at,
+    )
 
 
 @router.post("/invites/join", response_model=UserResponse)

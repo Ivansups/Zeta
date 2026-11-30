@@ -1,12 +1,15 @@
 "use client";
 
 import { Check, Copy, Link2, RefreshCw, UserRound } from "lucide-react";
-import type { Subgroup } from "@/lib/types";
+import { useId } from "react";
 
-export type Invitation = {
-  subgroup: Subgroup;
-  /** Filled only right after creation: the raw token is never stored in plain form. */
+export type InvitationLink = {
+  /** Web link, filled only right after creation: the raw token is never stored. */
   link: string | null;
+  /** Telegram deep link for the same token, when the bot username is known. */
+  botLink?: string | null;
+  /** Direct Mini App deep link, when the app short name is configured. */
+  miniAppLink?: string | null;
   id?: string;
   /** ISO date of the invite expiry, present while an active invite exists. */
   expiresAt?: string | null;
@@ -25,17 +28,31 @@ function formatExpiry(iso: string): string {
 }
 
 export function InviteCard({
+  title,
+  description,
   invitation,
+  linkLabel,
+  copyLabel,
+  createLabel,
+  revokeLabel,
   onCreate,
   onCopy,
   onRevoke,
 }: {
-  invitation: Invitation;
-  onCreate: (subgroup: Subgroup) => void;
-  onCopy: (subgroup: Subgroup, link: string) => void;
-  onRevoke: (subgroup: Subgroup) => void;
+  title: string;
+  description: string;
+  invitation: InvitationLink;
+  linkLabel: string;
+  copyLabel: string;
+  createLabel: string;
+  revokeLabel: string;
+  onCreate: () => void;
+  onCopy: (link: string) => void;
+  onRevoke: () => void;
 }): React.JSX.Element {
-  const { subgroup, link, expiresAt } = invitation;
+  const inputId = useId();
+  const { link, botLink, miniAppLink, expiresAt } = invitation;
+  const primaryLink = botLink ?? link;
   const hasActiveInvite = Boolean(link || expiresAt);
 
   return (
@@ -45,28 +62,60 @@ export function InviteCard({
           <UserRound size={20} strokeWidth={1.75} />
         </span>
         <div>
-          <h2>Подгруппа {subgroup}</h2>
-          <p>Многоразовая ссылка для студентов подгруппы</p>
+          <h2>{title}</h2>
+          <p>{description}</p>
         </div>
       </div>
 
-      {link ? (
+      {primaryLink ? (
         <div style={{ marginTop: "16px" }}>
-          <label className="sr-only" htmlFor={`invite-${subgroup}`}>
-            Ссылка для подгруппы {subgroup}
+          <label className="sr-only" htmlFor={inputId}>
+            {linkLabel}
           </label>
+          <p className="invite-expiry-note" style={{ marginBottom: "6px" }}>
+            {botLink ? "Ссылка для Telegram" : "Ссылка для студентов"}
+          </p>
           <div className="invite-input-row">
-            <input id={`invite-${subgroup}`} readOnly value={link} />
+            <input id={inputId} readOnly value={primaryLink} />
             <button
               className="invite-input-copy-btn"
               type="button"
-              aria-label={`Копировать ссылку для подгруппы ${subgroup}`}
+              aria-label={copyLabel}
               title="Копировать ссылку"
-              onClick={() => onCopy(subgroup, link)}
+              onClick={() => onCopy(primaryLink)}
             >
               <Copy size={17} aria-hidden="true" />
             </button>
           </div>
+          {botLink && link ? (
+            <div
+              style={{
+                display: "flex",
+                gap: "12px",
+                flexWrap: "wrap",
+                marginTop: "6px",
+              }}
+            >
+              <button
+                className="text-button"
+                type="button"
+                aria-label={`Скопировать веб-ссылку для: ${title}`}
+                onClick={() => onCopy(link)}
+              >
+                Скопировать веб-ссылку
+              </button>
+              {miniAppLink ? (
+                <button
+                  className="text-button"
+                  type="button"
+                  aria-label={`Скопировать ссылку Mini App для: ${title}`}
+                  onClick={() => onCopy(miniAppLink)}
+                >
+                  Скопировать для Mini App
+                </button>
+              ) : null}
+            </div>
+          ) : null}
           {expiresAt ? (
             <p className="invite-expiry-note">Действует до {formatExpiry(expiresAt)}</p>
           ) : null}
@@ -75,13 +124,9 @@ export function InviteCard({
               <Check size={15} aria-hidden="true" />
               Ссылка активна
             </span>
-            <button
-              className="invite-revoke-btn"
-              type="button"
-              onClick={() => onRevoke(subgroup)}
-            >
+            <button className="invite-revoke-btn" type="button" onClick={onRevoke}>
               <RefreshCw size={15} aria-hidden="true" />
-              Отозвать ссылку для подгруппы {subgroup}
+              {revokeLabel}
             </button>
           </div>
         </div>
@@ -92,21 +137,13 @@ export function InviteCard({
             Скопировать её заново нельзя — создайте новую.
           </p>
           <div className="invite-meta-row">
-            <button
-              className="button button-primary"
-              type="button"
-              onClick={() => onCreate(subgroup)}
-            >
+            <button className="button button-primary" type="button" onClick={onCreate}>
               <Link2 size={16} aria-hidden="true" />
-              Создать новую ссылку для подгруппы {subgroup}
+              {createLabel}
             </button>
-            <button
-              className="invite-revoke-btn"
-              type="button"
-              onClick={() => onRevoke(subgroup)}
-            >
+            <button className="invite-revoke-btn" type="button" onClick={onRevoke}>
               <RefreshCw size={15} aria-hidden="true" />
-              Отозвать ссылку для подгруппы {subgroup}
+              {revokeLabel}
             </button>
           </div>
         </div>
@@ -115,10 +152,10 @@ export function InviteCard({
           className="button button-primary"
           style={{ width: "100%", marginTop: "20px" }}
           type="button"
-          onClick={() => onCreate(subgroup)}
+          onClick={onCreate}
         >
           <Link2 size={16} aria-hidden="true" />
-          Создать ссылку для подгруппы {subgroup}
+          {createLabel}
         </button>
       )}
     </article>

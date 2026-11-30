@@ -4,7 +4,7 @@ import { api } from "@/lib/api";
 import { addDays, currentDayName, formatDayCaption } from "@/lib/week";
 
 import { TelegramMiniApp } from "./telegram-mini-app";
-import { apiPair } from "@/lib/test-fixtures";
+import { apiPair, apiUser } from "@/lib/test-fixtures";
 
 jest.mock("@/lib/api", () => ({
   api: {
@@ -79,6 +79,7 @@ describe("TelegramMiniApp", () => {
   afterEach(() => {
     delete window.Telegram;
     global.fetch = originalFetch;
+    window.history.replaceState({}, "", "/");
     jest.clearAllMocks();
   });
 
@@ -132,6 +133,30 @@ describe("TelegramMiniApp", () => {
       screen.getByRole("heading", { name: "Расписание" }),
     ).toBeInTheDocument();
     expect(screen.getByText("Математический анализ")).toBeInTheDocument();
+  });
+
+  it("accepts an invite passed by the bot deep link", async () => {
+    window.history.replaceState({}, "", "/tg-app?invite=invite-123");
+    const webApp = installTelegramWebApp();
+    const fetchMock = mockAuthFetch();
+    mockedApi.getMe.mockResolvedValue(
+      apiUser({ group_name: "IU5-11B", subgroup_number: 1 }),
+    );
+
+    render(<TelegramMiniApp />);
+
+    expect(
+      await screen.findByText(/Вы вступили в группу «IU5-11B», подгруппа 1/),
+    ).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/auth/telegram/webapp",
+      expect.objectContaining({
+        body: JSON.stringify({
+          init_data: webApp.initData,
+          invite_token: "invite-123",
+        }),
+      }),
+    );
   });
 
   it("switches days with the quick day buttons", async () => {
@@ -252,5 +277,49 @@ describe("TelegramMiniApp", () => {
     expect(
       screen.getByRole("button", { name: "Повторить" }),
     ).toBeInTheDocument();
+  });
+
+  it("reads invite token from tgWebAppStartParam query parameter", async () => {
+    installTelegramWebApp();
+    const fetchMock = mockAuthFetch();
+    window.history.replaceState({}, "", "/tg-app?tgWebAppStartParam=invite_startparam_tok");
+
+    render(<TelegramMiniApp />);
+
+    expect(await screen.findByRole("heading", { name: "Расписание" })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/auth/telegram/webapp",
+      expect.objectContaining({
+        body: JSON.stringify({
+          init_data: "query_id=AAH&user=%7B%7D&hash=deadbeef",
+          invite_token: "startparam_tok",
+        }),
+      }),
+    );
+  });
+
+  it("retries auth without invite_token when invite is invalid, keeping the app usable", async () => {
+    installTelegramWebApp();
+    window.history.replaceState({}, "", "/tg-app?invite=expired_tok");
+    const fetchMock = jest.fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        json: async () => ({ detail: "Срок действия ссылки истёк" }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => AUTH_RESPONSE,
+      } as Response);
+    global.fetch = fetchMock;
+
+    render(<TelegramMiniApp />);
+
+    expect(await screen.findByRole("heading", { name: "Расписание" })).toBeInTheDocument();
+    expect(await screen.findByText(/Приглашение не применено/i)).toBeInTheDocument();
+
+    // Close button dismisses notice
+    const closeBtn = screen.getByRole("button", { name: "Закрыть уведомление" });
+    fireEvent.click(closeBtn);
+    expect(screen.queryByText(/Приглашение не применено/i)).not.toBeInTheDocument();
   });
 });
