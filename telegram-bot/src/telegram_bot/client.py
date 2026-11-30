@@ -12,9 +12,12 @@ from telegram_bot.api_models import (
     BotUser,
     ConfirmedHomework,
     HomeworkDraft,
+    SchedulePair,
 )
 
 logger = logging.getLogger(__name__)
+
+QueryValue = str | int | float | bool | None
 
 
 class BackendClientError(Exception):
@@ -144,6 +147,29 @@ class BackendClient:
             raise BackendClientError(f"Backend POST {path} returned non-object JSON")
         return data
 
+    async def _get_json(
+        self, path: str, params: Mapping[str, QueryValue] | None = None
+    ) -> Any:
+        """Send a GET request and decode a JSON body."""
+        try:
+            response = await self._client.get(path, params=params)
+        except httpx.HTTPError as err:
+            logger.error("GET request to %s failed: %s", path, err)
+            raise BackendClientError(f"Backend GET {path} failed: {err}") from err
+        if response.status_code >= 400:
+            detail = _error_detail(response)
+            logger.warning(
+                "Backend GET %s returned %s: %s", path, response.status_code, detail
+            )
+            raise BackendAPIError(response.status_code, detail)
+        try:
+            return response.json()
+        except ValueError as err:
+            logger.error("Backend GET %s returned invalid JSON: %s", path, err)
+            raise BackendClientError(
+                f"Backend GET {path} returned invalid JSON"
+            ) from err
+
     async def get_telegram_user(self, telegram_id: int) -> BotUser:
         """Resolve the Zeta user and role bound to a Telegram account."""
         payload = await self._post_json(
@@ -174,3 +200,24 @@ class BackendClient:
             "/llm/ask", {"telegram_id": telegram_id, "question": question}
         )
         return _validate_payload(AskResponse, payload, "/llm/ask")
+
+    async def get_week_schedule(
+        self,
+        group_id: str,
+        subgroup: int | None = None,
+    ) -> list[SchedulePair]:
+        """Fetch the full weekly schedule for a group via `GET /schedule/week`.
+
+        `parity` is intentionally omitted: the backend applies no parity filter
+        then and returns both weeks, which the formatter labels per pair. The
+        bot has no source of the current week parity yet.
+        """
+        params: dict[str, QueryValue] = {"group_id": group_id}
+        if subgroup is not None:
+            params["subgroup"] = subgroup
+        payload = await self._get_json("/schedule/week", params=params)
+        if not isinstance(payload, list):
+            raise BackendClientError("Backend response from /schedule/week is invalid")
+        return [
+            _validate_payload(SchedulePair, item, "/schedule/week") for item in payload
+        ]

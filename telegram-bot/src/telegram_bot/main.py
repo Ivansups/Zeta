@@ -17,6 +17,7 @@ from telegram_bot.handlers.fallback import router as fallback_router
 from telegram_bot.handlers.homework import router as homework_router
 from telegram_bot.handlers.onboarding import router as onboarding_router
 from telegram_bot.handlers.questions import router as questions_router
+from telegram_bot.handlers.schedule import router as schedule_router
 from telegram_bot.throttle import QuestionThrottle
 
 logger = logging.getLogger("telegram_bot")
@@ -53,6 +54,7 @@ def create_dispatcher(settings: Settings) -> Dispatcher:
     dp.include_router(onboarding_router)
     dp.include_router(homework_router)
     dp.include_router(questions_router)
+    dp.include_router(schedule_router)
     dp.include_router(fallback_router)
     return dp
 
