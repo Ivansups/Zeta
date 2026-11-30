@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import Script from "next/script";
 import type { ReactNode } from "react";
 import { ToastProvider } from "@/components/ui/toast";
 import { darkColors, lightColors } from "../theme";
@@ -30,6 +31,10 @@ export default function RootLayout({
   return (
     <html lang="ru">
       <body>
+        <Script
+          src="https://telegram.org/js/telegram-web-app.js"
+          strategy="beforeInteractive"
+        />
         <ToastProvider>{children}</ToastProvider>
       </body>
     </html>
