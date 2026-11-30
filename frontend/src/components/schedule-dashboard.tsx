@@ -772,6 +772,7 @@ export function ScheduleDashboard(): React.JSX.Element {
       <ScheduleExcelModal
         open={excelModalOpen}
         groupId={groupId}
+        groupName={groupName}
         onClose={() => setExcelModalOpen(false)}
         onImportComplete={handleImportComplete}
       />
