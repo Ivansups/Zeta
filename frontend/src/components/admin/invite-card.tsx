@@ -1,7 +1,7 @@
 "use client";
 
-import { Check, Copy, Link2, RefreshCw, UserRound } from "lucide-react";
-import { useId } from "react";
+import { Copy, Link2, RefreshCw, UserRound } from "lucide-react";
+import { useId, useState } from "react";
 
 export type InvitationLink = {
   /** Web link, filled only right after creation: the raw token is never stored. */
@@ -15,6 +15,12 @@ export type InvitationLink = {
   expiresAt?: string | null;
 };
 
+type LinkTab = {
+  id: string;
+  label: string;
+  url: string;
+};
+
 function formatExpiry(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) {
@@ -25,6 +31,20 @@ function formatExpiry(iso: string): string {
     month: "long",
     year: "numeric",
   }).format(date);
+}
+
+function buildLinkTabs(invitation: InvitationLink): LinkTab[] {
+  const tabs: LinkTab[] = [];
+  if (invitation.botLink) {
+    tabs.push({ id: "telegram", label: "Telegram-ссылка", url: invitation.botLink });
+  }
+  if (invitation.link) {
+    tabs.push({ id: "web", label: "Ссылка для браузера", url: invitation.link });
+  }
+  if (invitation.miniAppLink) {
+    tabs.push({ id: "mini-app", label: "Mini App", url: invitation.miniAppLink });
+  }
+  return tabs;
 }
 
 export function InviteCard({
@@ -51,9 +71,11 @@ export function InviteCard({
   onRevoke: () => void;
 }): React.JSX.Element {
   const inputId = useId();
-  const { link, botLink, miniAppLink, expiresAt } = invitation;
-  const primaryLink = botLink ?? link;
-  const hasActiveInvite = Boolean(link || expiresAt);
+  const { expiresAt } = invitation;
+  const [selectedTabId, setSelectedTabId] = useState<string | null>(null);
+  const tabs = buildLinkTabs(invitation);
+  const activeTab = tabs.find((tab) => tab.id === selectedTabId) ?? tabs[0];
+  const hasActiveInvite = Boolean(invitation.link || expiresAt);
 
   return (
     <article className="invite-card">
@@ -67,63 +89,46 @@ export function InviteCard({
         </div>
       </div>
 
-      {primaryLink ? (
+      {activeTab ? (
         <div style={{ marginTop: "16px" }}>
+          {expiresAt ? (
+            <p className="invite-status">
+              <span className="invite-status-dot" aria-hidden="true" />
+              Ссылка активна · до {formatExpiry(expiresAt)}
+            </p>
+          ) : null}
+          {tabs.length > 1 ? (
+            <div className="invite-link-tabs" role="tablist" aria-label="Тип ссылки">
+              {tabs.map((tab) => (
+                <button
+                  key={tab.id}
+                  className="invite-link-tab"
+                  type="button"
+                  role="tab"
+                  aria-selected={tab.id === activeTab.id}
+                  onClick={() => setSelectedTabId(tab.id)}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
           <label className="sr-only" htmlFor={inputId}>
             {linkLabel}
           </label>
-          <p className="invite-expiry-note" style={{ marginBottom: "6px" }}>
-            {botLink ? "Ссылка для Telegram" : "Ссылка для студентов"}
-          </p>
           <div className="invite-input-row">
-            <input id={inputId} readOnly value={primaryLink} />
+            <input id={inputId} readOnly value={activeTab.url} />
             <button
               className="invite-input-copy-btn"
               type="button"
               aria-label={copyLabel}
               title="Копировать ссылку"
-              onClick={() => onCopy(primaryLink)}
+              onClick={() => onCopy(activeTab.url)}
             >
               <Copy size={17} aria-hidden="true" />
             </button>
           </div>
-          {botLink && link ? (
-            <div
-              style={{
-                display: "flex",
-                gap: "12px",
-                flexWrap: "wrap",
-                marginTop: "6px",
-              }}
-            >
-              <button
-                className="text-button"
-                type="button"
-                aria-label={`Скопировать веб-ссылку для: ${title}`}
-                onClick={() => onCopy(link)}
-              >
-                Скопировать веб-ссылку
-              </button>
-              {miniAppLink ? (
-                <button
-                  className="text-button"
-                  type="button"
-                  aria-label={`Скопировать ссылку Mini App для: ${title}`}
-                  onClick={() => onCopy(miniAppLink)}
-                >
-                  Скопировать для Mini App
-                </button>
-              ) : null}
-            </div>
-          ) : null}
-          {expiresAt ? (
-            <p className="invite-expiry-note">Действует до {formatExpiry(expiresAt)}</p>
-          ) : null}
           <div className="invite-meta-row">
-            <span className="invite-active-badge">
-              <Check size={15} aria-hidden="true" />
-              Ссылка активна
-            </span>
             <button className="invite-revoke-btn" type="button" onClick={onRevoke}>
               <RefreshCw size={15} aria-hidden="true" />
               {revokeLabel}
@@ -132,8 +137,11 @@ export function InviteCard({
         </div>
       ) : hasActiveInvite ? (
         <div style={{ marginTop: "16px" }}>
+          <p className="invite-status">
+            <span className="invite-status-dot" aria-hidden="true" />
+            Ссылка активна · до {expiresAt ? formatExpiry(expiresAt) : "—"}
+          </p>
           <p className="invite-expiry-note">
-            Ссылка активна, действует до {expiresAt ? formatExpiry(expiresAt) : "—"}.
             Скопировать её заново нельзя — создайте новую.
           </p>
           <div className="invite-meta-row">
