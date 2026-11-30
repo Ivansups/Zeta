@@ -88,10 +88,12 @@ async def _parse(
     headers: dict[str, str],
     wb: Workbook,
     filename: str = "schedule.xlsx",
+    params: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     response = await client.post(
         "/schedule/parse",
         headers=headers,
+        params=params,
         files={"file": (filename, _to_bytes(wb), XLSX_MIME)},
     )
     assert response.status_code == 200, response.text
@@ -342,3 +344,124 @@ async def test_helper_cannot_import_schedule_for_foreign_groups(
     assert response.status_code == 403
     pair_count = await db_session.scalar(select(func.count(SchedulePair.id)))
     assert pair_count == 2
+
+
+def _new_two_course_workbook() -> tuple[Workbook, Worksheet]:
+    """Workbook with two courses whose groups share the same names."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = SHEET
+    ws["A1"] = "День недели"
+    ws["B1"] = "Часы звонков"
+    for column, course, group in (
+        ("C", "1 курс", "1 группа"),
+        ("D", "1 курс", "2 группа"),
+        ("E", "2 курс", "1 группа"),
+        ("F", "2 курс", "2 группа"),
+    ):
+        ws[f"{column}1"] = course
+        ws[f"{column}2"] = group
+        ws[f"{column}3"] = "Направление"
+        ws[f"{column}4"] = "профиль"
+    for left, right in (("C", "D"), ("E", "F")):
+        ws.merge_cells(f"{left}1:{right}1")
+    notes = wb.create_sheet("Заметки")
+    notes["A1"] = "Не расписание"
+    return wb, ws
+
+
+async def test_inspect_workbook_lists_sheets_courses_and_groups(
+    client: AsyncClient, db_session: AsyncSession, test_settings: Settings
+) -> None:
+    """The header-only endpoint lets the elder pick their own group."""
+    wb, _ = _new_two_course_workbook()
+
+    response = await client.post(
+        "/schedule/inspect-workbook",
+        headers=await _admin_headers(db_session, test_settings),
+        files={"file": ("schedule.xlsx", _to_bytes(wb), XLSX_MIME)},
+    )
+
+    assert response.status_code == 200, response.text
+    sheets = response.json()["sheets"]
+    assert [sheet["name"] for sheet in sheets] == [SHEET]
+    groups = {(group["course"], group["name"]) for group in sheets[0]["groups"]}
+    assert groups == {
+        (1, "1 группа"),
+        (1, "2 группа"),
+        (2, "1 группа"),
+        (2, "2 группа"),
+    }
+
+
+async def test_parse_can_limit_to_a_single_course_and_group(
+    client: AsyncClient, db_session: AsyncSession, test_settings: Settings
+) -> None:
+    """Only the requested group's columns are parsed, not the whole faculty."""
+    wb, ws = _new_two_course_workbook()
+    ws["A5"] = "Понедельник"
+    ws["B5"] = "8:00 - 9:35"
+    ws["C5"] = "Математический анализ ст.преп. Иванов И.И. 101"
+    ws["D5"] = "Физика доц. Петров П.П. 202"
+    ws["E5"] = "История асс. Сидоров С.С. 303"
+
+    data = await _parse(
+        client,
+        await _admin_headers(db_session, test_settings),
+        wb,
+        params={"sheet_name": SHEET, "course": "2", "group_name": "1 группа"},
+    )
+
+    assert data["total_cells_processed"] == 1
+    assert [lesson["subject"] for lesson in data["lessons"]] == ["История"]
+    assert data["lessons"][0]["course"] == 2
+    assert data["lessons"][0]["group"] == "1 группа"
+
+
+async def test_parse_rejects_unknown_group(
+    client: AsyncClient, db_session: AsyncSession, test_settings: Settings
+) -> None:
+    """A wrong group selection is reported instead of silently parsing nothing."""
+    wb, _ = _new_two_course_workbook()
+
+    response = await client.post(
+        "/schedule/parse",
+        headers=await _admin_headers(db_session, test_settings),
+        params={"sheet_name": SHEET, "course": "1", "group_name": "99 группа"},
+        files={"file": ("schedule.xlsx", _to_bytes(wb), XLSX_MIME)},
+    )
+
+    assert response.status_code == 422
+    assert "99 группа" in response.json()["detail"]
+
+
+async def test_import_can_limit_to_a_single_group(
+    client: AsyncClient, db_session: AsyncSession, test_settings: Settings
+) -> None:
+    """A scoped import saves only the selected group's pairs."""
+    wb, ws = _new_two_course_workbook()
+    ws["A5"] = "Понедельник"
+    ws["B5"] = "8:00 - 9:35"
+    ws["C5"] = "Математический анализ ст.преп. Иванов И.И. 101"
+    ws["D5"] = "Физика доц. Петров П.П. 202"
+
+    response = await client.post(
+        "/schedule/import",
+        headers=await _admin_headers(db_session, test_settings),
+        params={"sheet_name": SHEET, "course": "1", "group_name": "1 группа"},
+        files={"file": ("schedule.xlsx", _to_bytes(wb), XLSX_MIME)},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["groups_processed"] == 1
+    assert response.json()["pairs_saved"] == 1
+    saved_groups = (
+        (
+            await db_session.execute(
+                select(SchedulePair.subject).join(Group).where(Group.name == "1 группа")
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert list(saved_groups) == ["Математический анализ"]

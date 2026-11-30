@@ -16,7 +16,7 @@ from backend.schedule.db_models import SchedulePair
 from backend.schedule.dependencies import get_llm_fallback_service
 from backend.schedule.excel_parser import ScheduleExcelParser, ScheduleStructureError
 from backend.schedule.llm_fallback import LLMFallbackService
-from backend.schedule.models import ScheduleParseResult
+from backend.schedule.models import ScheduleParseResult, WorkbookInspection
 from backend.schedule.permissions import assert_can_manage_group_schedule
 from backend.schedule.schemas import (
     ScheduleImportResponse,
@@ -62,13 +62,8 @@ def _map_pair_to_read(pair: SchedulePair) -> SchedulePairRead:
     )
 
 
-@router.post("/parse", response_model=ScheduleParseResult)
-async def parse_schedule_workbook(
-    _: RequireHelper,
-    file: Annotated[UploadFile, File(description="Excel timetable (.xlsx)")],
-    llm_service: Annotated[LLMFallbackService, Depends(get_llm_fallback_service)],
-) -> ScheduleParseResult:
-    """Parse an uploaded timetable and return extracted lessons without saving."""
+async def _load_workbook(file: UploadFile) -> openpyxl.Workbook:
+    """Read an uploaded .xlsx file into a workbook or raise a clear HTTP error."""
     if not file.filename or not file.filename.lower().endswith(".xlsx"):
         raise HTTPException(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
@@ -77,7 +72,7 @@ async def parse_schedule_workbook(
 
     content = await file.read()
     try:
-        workbook = await asyncio.to_thread(
+        return await asyncio.to_thread(
             openpyxl.load_workbook, BytesIO(content), data_only=True
         )
     except Exception as err:
@@ -86,9 +81,41 @@ async def parse_schedule_workbook(
             detail="Cannot read the uploaded workbook",
         ) from err
 
+
+@router.post("/inspect-workbook", response_model=WorkbookInspection)
+async def inspect_schedule_workbook(
+    _: RequireHelper,
+    file: Annotated[UploadFile, File(description="Excel timetable (.xlsx)")],
+) -> WorkbookInspection:
+    """Return schedule sheets, courses and groups found in the header."""
+    workbook = await _load_workbook(file)
+    parser = ScheduleExcelParser()
+    try:
+        return parser.inspect_workbook(workbook)
+    except ScheduleStructureError as err:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(err),
+        ) from err
+
+
+@router.post("/parse", response_model=ScheduleParseResult)
+async def parse_schedule_workbook(
+    _: RequireHelper,
+    file: Annotated[UploadFile, File(description="Excel timetable (.xlsx)")],
+    llm_service: Annotated[LLMFallbackService, Depends(get_llm_fallback_service)],
+    sheet_name: Annotated[str | None, Query(description="Schedule sheet name")] = None,
+    course: Annotated[int | None, Query(description="Course number")] = None,
+    group_name: Annotated[str | None, Query(description="Group name")] = None,
+) -> ScheduleParseResult:
+    """Parse an uploaded timetable and return extracted lessons without saving."""
+    workbook = await _load_workbook(file)
+
     parser = ScheduleExcelParser(llm_service=llm_service)
     try:
-        return await parser.parse_workbook(workbook)
+        return await parser.parse_workbook(
+            workbook, sheet_name=sheet_name, course=course, group_name=group_name
+        )
     except ScheduleStructureError as err:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -102,28 +129,18 @@ async def import_schedule_workbook(
     file: Annotated[UploadFile, File(description="Excel timetable (.xlsx)")],
     llm_service: Annotated[LLMFallbackService, Depends(get_llm_fallback_service)],
     session: Annotated[AsyncSession, Depends(get_session)],
+    sheet_name: Annotated[str | None, Query(description="Schedule sheet name")] = None,
+    course: Annotated[int | None, Query(description="Course number")] = None,
+    group_name: Annotated[str | None, Query(description="Group name")] = None,
 ) -> ScheduleImportResponse:
     """Parse Excel timetable and transactionally save all lessons into database."""
-    if not file.filename or not file.filename.lower().endswith(".xlsx"):
-        raise HTTPException(
-            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            detail="Only .xlsx files are supported",
-        )
-
-    content = await file.read()
-    try:
-        workbook = await asyncio.to_thread(
-            openpyxl.load_workbook, BytesIO(content), data_only=True
-        )
-    except Exception as err:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Cannot read the uploaded workbook",
-        ) from err
+    workbook = await _load_workbook(file)
 
     parser = ScheduleExcelParser(llm_service=llm_service)
     try:
-        parse_result = await parser.parse_workbook(workbook)
+        parse_result = await parser.parse_workbook(
+            workbook, sheet_name=sheet_name, course=course, group_name=group_name
+        )
     except ScheduleStructureError as err:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
