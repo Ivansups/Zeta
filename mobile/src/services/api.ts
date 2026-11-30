@@ -5,6 +5,7 @@ import {
   ApiUserResponse,
   DayOfWeek,
   HomeworkItem,
+  HomeworkPayload,
   Role,
   SchedulePair,
   Subgroup,
@@ -200,6 +201,10 @@ export const api = {
       throw new Error(errBody?.detail || `Ошибка сервера: ${response.status}`);
     }
 
+    if (response.status === 204) {
+      return undefined as T;
+    }
+
     return (await response.json()) as T;
   },
 
@@ -306,5 +311,28 @@ export const api = {
     const list = await this.getHomeworks(subgroup);
     const daySet = new Set<DayOfWeek>(list.map((item) => item.day));
     return Array.from(daySet);
+  },
+
+  async createHomework(payload: HomeworkPayload): Promise<HomeworkItem> {
+    const hw = await this.request<ApiHomeworkItem>("/homework", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    return mapApiHomeworkToItem(hw);
+  },
+
+  async updateHomework(
+    id: string,
+    payload: HomeworkPayload,
+  ): Promise<HomeworkItem> {
+    const hw = await this.request<ApiHomeworkItem>(`/homework/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+    return mapApiHomeworkToItem(hw);
+  },
+
+  async deleteHomework(id: string): Promise<void> {
+    await this.request<void>(`/homework/${id}`, { method: "DELETE" });
   },
 };

@@ -5,6 +5,11 @@ import App from "./App";
 // Enable React act environment for testing
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+beforeEach(() => {
+  // Tests must not depend on a locally running backend: the app falls back to mock data.
+  globalThis.fetch = jest.fn().mockRejectedValue(new Error("network disabled in tests"));
+});
+
 describe("Mobile App (Zeta) - Iteration 1 & 2", () => {
   it("renders login screen initially with Telegram button", async () => {
     await render(<App />);

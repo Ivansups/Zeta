@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   StyleSheet,
   Text,
@@ -9,6 +9,8 @@ import {
 import { DayOfWeek, HomeworkItem, Subgroup, User } from "../types";
 import { theme } from "../theme/colors";
 import { api } from "../services/api";
+import { canManageHomework } from "../lib/roles";
+import { HomeworkFormModal } from "./HomeworkFormModal";
 
 const DAY_LABELS: Record<DayOfWeek, string> = {
   monday: "Пн",
@@ -32,22 +34,51 @@ export function HomeworkScreen({
 }: HomeworkScreenProps): React.JSX.Element {
   const [homeworks, setHomeworks] = useState<HomeworkItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [modalVisible, setModalVisible] = useState(false);
+  const [editingHomework, setEditingHomework] = useState<HomeworkItem | null>(null);
+  const isMounted = useRef(true);
+  const canManage = canManageHomework(user.role);
 
-  useEffect(() => {
-    let isMounted = true;
-    void api.getHomeworks(subgroup).then((data: HomeworkItem[]) => {
-      if (isMounted) {
-        setHomeworks(data);
-        setLoading(false);
-      }
-    });
-    return () => {
-      isMounted = false;
-    };
+  const loadHomeworks = useCallback(async (): Promise<void> => {
+    const data = await api.getHomeworks(subgroup);
+    if (isMounted.current) {
+      setHomeworks(data);
+      setLoading(false);
+    }
   }, [subgroup]);
 
+  useEffect(() => {
+    isMounted.current = true;
+    void loadHomeworks();
+    return () => {
+      isMounted.current = false;
+    };
+  }, [loadHomeworks]);
+
+  const handleAdd = (): void => {
+    setEditingHomework(null);
+    setModalVisible(true);
+  };
+
+  const handleEdit = (homework: HomeworkItem): void => {
+    setEditingHomework(homework);
+    setModalVisible(true);
+  };
+
+  const handleClose = (): void => {
+    setModalVisible(false);
+    setEditingHomework(null);
+  };
+
+  const handleSaved = (): void => {
+    setModalVisible(false);
+    setEditingHomework(null);
+    void loadHomeworks();
+  };
+
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <>
+      <ScrollView contentContainerStyle={styles.container}>
       {/* Шапка */}
       <View style={styles.header}>
         <Text style={styles.eyebrow}>Группа {user.groupName}</Text>
@@ -147,21 +178,42 @@ export function HomeworkScreen({
                   </Text>
                 </View>
               </View>
+
+              {canManage ? (
+                <TouchableOpacity
+                  style={styles.editButton}
+                  onPress={() => handleEdit(hw)}
+                  testID={`edit-homework-${hw.id}`}
+                >
+                  <Text style={styles.editButtonText}>Редактировать</Text>
+                </TouchableOpacity>
+              ) : null}
             </View>
           ))}
         </View>
       )}
 
       {/* Действия старосты / хелпера */}
-      {(user.role === "elder" || user.role === "helper") && (
+      {canManage && (
         <TouchableOpacity
           style={styles.addButton}
+          onPress={handleAdd}
           testID="add-homework-button"
         >
           <Text style={styles.addButtonText}>+ Добавить задание</Text>
         </TouchableOpacity>
       )}
-    </ScrollView>
+      </ScrollView>
+
+      {modalVisible && (
+        <HomeworkFormModal
+          homework={editingHomework}
+          defaultSubgroup={subgroup}
+          onClose={handleClose}
+          onSaved={handleSaved}
+        />
+      )}
+    </>
   );
 }
 
@@ -356,6 +408,19 @@ const styles = StyleSheet.create({
   addButtonText: {
     fontSize: 14,
     fontWeight: "700",
+    color: theme.colors.primary,
+  },
+  editButton: {
+    marginTop: 10,
+    alignSelf: "flex-start",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: theme.radii.sm,
+    backgroundColor: theme.colors.primarySoft,
+  },
+  editButtonText: {
+    fontSize: 12,
+    fontWeight: "600",
     color: theme.colors.primary,
   },
 });
