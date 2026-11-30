@@ -5,6 +5,7 @@ import logging
 import re
 
 from aiogram import F, Router
+from aiogram.enums import ChatType
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import CallbackQuery, Message
 
@@ -141,7 +142,7 @@ async def start_handler(
 
     invite_token = _parse_invite_token(command.args if command else None)
     if invite_token:
-        if getattr(message.chat, "type", "private") != "private":
+        if message.chat.type != ChatType.PRIVATE:
             await message.answer(
                 "Для активации ссылки-приглашения перейдите в личные сообщения с ботом."  # noqa: RUF001
             )
@@ -157,12 +158,14 @@ async def start_handler(
         "• Узнавать актуальное расписание пар\n"
         "• Получать и отслеживать домашние задания\n"
         "• Авторизоваться в веб-версии через Telegram\n\n"
-        "Нажми кнопку ниже, чтобы открыть веб-кабинет, "
+        "Нажми кнопку ниже, чтобы открыть Zeta, "
         "или отправь /help для справки."
     )
-    await message.answer(
-        text, reply_markup=build_onboarding_keyboard(settings.web_app_url)
+    keyboard = build_onboarding_keyboard(
+        settings.web_app_url,
+        private_chat=message.chat.type == ChatType.PRIVATE,
     )
+    await message.answer(text, reply_markup=keyboard)
 
 
 @router.message(Command("help"))

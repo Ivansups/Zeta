@@ -2,7 +2,14 @@ from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message, User
+from aiogram.enums import ChatType
+from aiogram.types import (
+    CallbackQuery,
+    Chat,
+    InlineKeyboardMarkup,
+    Message,
+    User,
+)
 from pydantic import SecretStr
 
 from telegram_bot.api_models import InvitePreview
@@ -30,8 +37,8 @@ def mock_message() -> MagicMock:
     user = MagicMock(spec=User)
     user.full_name = "Иван Иванов"
     message.from_user = user
-    message.chat = MagicMock()
-    message.chat.type = "private"
+    message.chat = MagicMock(spec=Chat)
+    message.chat.type = ChatType.PRIVATE
     message.answer = AsyncMock()
     return message
 
@@ -57,7 +64,8 @@ async def test_start_handler(
     reply_markup = kwargs.get("reply_markup")
     assert isinstance(reply_markup, InlineKeyboardMarkup)
     assert any(
-        button.url == "https://test.zeta.local"
+        button.web_app is not None
+        and button.web_app.url == "https://test.zeta.local/tg-app"
         for row in reply_markup.inline_keyboard
         for button in row
     )
@@ -75,6 +83,19 @@ async def test_start_handler_escapes_user_name(
     text = mock_message.answer.call_args.args[0]
     assert "&lt;b&gt;Иван&lt;/b&gt; &amp; Co" in text
     assert "<b>Иван</b>" not in text
+
+
+async def test_start_handler_uses_plain_link_in_group_chat(
+    mock_message: MagicMock, dummy_settings: Settings, backend_client: AsyncMock
+) -> None:
+    mock_message.chat.type = ChatType.GROUP
+
+    await start_handler(mock_message, dummy_settings, backend_client)
+
+    reply_markup = mock_message.answer.call_args.kwargs["reply_markup"]
+    button = reply_markup.inline_keyboard[0][0]
+    assert button.web_app is None
+    assert button.url == "https://test.zeta.local/tg-app"
 
 
 async def test_help_handler(mock_message: MagicMock) -> None:
@@ -224,7 +245,7 @@ async def test_start_handler_in_group_chat_prompts_private_chat(
 ) -> None:
     from aiogram.filters import CommandObject
 
-    mock_message.chat.type = "group"
+    mock_message.chat.type = ChatType.GROUP
     cmd = CommandObject(prefix="/", command="start", args="invite_secret123")
     await start_handler(mock_message, dummy_settings, backend_client, command=cmd)
 

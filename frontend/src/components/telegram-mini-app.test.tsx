@@ -18,6 +18,7 @@ const mockedApi = api as jest.Mocked<typeof api>;
 
 type MockTelegramWebApp = {
   initData: string;
+  platform?: string;
   ready: jest.Mock;
   expand: jest.Mock;
 };
@@ -91,6 +92,25 @@ describe("TelegramMiniApp", () => {
     expect(
       screen.queryByRole("heading", { name: "Расписание" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("treats the SDK outside Telegram as missing", async () => {
+    // telegram-web-app.js is loaded everywhere and reports `platform: "unknown"`
+    // when the page is not opened from Telegram.
+    window.Telegram = {
+      WebApp: {
+        initData: "",
+        platform: "unknown",
+        ready: jest.fn(),
+        expand: jest.fn(),
+      },
+    };
+
+    render(<TelegramMiniApp />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /внутри Telegram/i,
+    );
   });
 
   it("authenticates automatically with Telegram initData", async () => {
