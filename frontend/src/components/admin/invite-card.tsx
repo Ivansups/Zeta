@@ -99,6 +99,7 @@ export function InviteCard({
               <button
                 className="text-button"
                 type="button"
+                aria-label={`Скопировать веб-ссылку для: ${title}`}
                 onClick={() => onCopy(link)}
               >
                 Скопировать веб-ссылку
@@ -107,6 +108,7 @@ export function InviteCard({
                 <button
                   className="text-button"
                   type="button"
+                  aria-label={`Скопировать ссылку Mini App для: ${title}`}
                   onClick={() => onCopy(miniAppLink)}
                 >
                   Скопировать для Mini App

@@ -70,11 +70,11 @@ describe("InviteCard", () => {
     );
     expect(onCopy).toHaveBeenCalledWith(botLink);
 
-    fireEvent.click(screen.getByRole("button", { name: "Скопировать веб-ссылку" }));
+    fireEvent.click(screen.getByRole("button", { name: /Скопировать веб-ссылку/ }));
     expect(onCopy).toHaveBeenLastCalledWith(webLink);
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Скопировать для Mini App" }),
+      screen.getByRole("button", { name: /Скопировать.*Mini App/ }),
     );
     expect(onCopy).toHaveBeenLastCalledWith(miniAppLink);
   });

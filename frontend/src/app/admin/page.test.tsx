@@ -417,4 +417,40 @@ describe("AdminPage", () => {
       "true",
     );
   });
+
+  it("clears botLink and allows re-creating when revoking with bot configured", async () => {
+    const originalEnv = process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME;
+    process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME = "zeta_bot";
+    try {
+      const user = userEvent.setup();
+      render(<AdminPage />);
+      await screen.findByRole("tab", { name: "Приглашения" });
+
+      await user.click(
+        await screen.findByRole("button", {
+          name: "Создать ссылку для подгруппы 1",
+        }),
+      );
+
+      expect(
+        screen.getByDisplayValue("https://t.me/zeta_bot?start=invite_token-1"),
+      ).toBeInTheDocument();
+
+      await user.click(
+        screen.getByRole("button", { name: "Отозвать ссылку для подгруппы 1" }),
+      );
+
+      expect(mockedApi.revokeInvite).toHaveBeenCalledWith("invite-1");
+      expect(
+        await screen.findByRole("button", {
+          name: "Создать ссылку для подгруппы 1",
+        }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByDisplayValue("https://t.me/zeta_bot?start=invite_token-1"),
+      ).not.toBeInTheDocument();
+    } finally {
+      process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME = originalEnv;
+    }
+  });
 });

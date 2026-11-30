@@ -105,10 +105,15 @@ async function copyText(text: string): Promise<boolean> {
   textarea.style.position = "fixed";
   textarea.style.opacity = "0";
   document.body.append(textarea);
-  textarea.select();
-  const copied = document.execCommand("copy");
-  textarea.remove();
-  return copied;
+  try {
+    textarea.select();
+    textarea.setSelectionRange(0, text.length);
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    textarea.remove();
+  }
 }
 
 export function AdminPanel(): React.JSX.Element {
@@ -167,13 +172,16 @@ export function AdminPanel(): React.JSX.Element {
         };
       }),
     );
-    setInviteIds(
-      new Map(
-        scopedInvites
-          .filter((invite) => invite.subgroup_number === 1 || invite.subgroup_number === 2)
-          .map((invite) => [invite.subgroup_number as Subgroup, invite.id]),
-      ),
-    );
+    const subgroupMap = new Map<Subgroup, string>();
+    for (const invite of scopedInvites) {
+      if (
+        (invite.subgroup_number === 1 || invite.subgroup_number === 2) &&
+        !subgroupMap.has(invite.subgroup_number as Subgroup)
+      ) {
+        subgroupMap.set(invite.subgroup_number as Subgroup, invite.id);
+      }
+    }
+    setInviteIds(subgroupMap);
 
     const roleInvites = scopedInvites.filter(
       (invite) => invite.role === "helper" || invite.role === "curator",
@@ -184,9 +192,14 @@ export function AdminPanel(): React.JSX.Element {
         roleInvites.find((invite) => invite.role === "curator"),
       ),
     });
-    setRoleInviteIds(
-      new Map(roleInvites.map((invite) => [invite.role as RoleKind, invite.id])),
-    );
+    const roleMap = new Map<RoleKind, string>();
+    for (const invite of roleInvites) {
+      const role = invite.role as RoleKind;
+      if (!roleMap.has(role)) {
+        roleMap.set(role, invite.id);
+      }
+    }
+    setRoleInviteIds(roleMap);
 
     const mapped = scopedUsers.map(toStudent);
     setStudents(mapped);
@@ -318,7 +331,14 @@ export function AdminPanel(): React.JSX.Element {
       setInvitations((current) =>
         current.map((invitation) =>
           invitation.subgroup === subgroup
-            ? { ...invitation, link: null, expiresAt: null }
+            ? {
+                ...invitation,
+                link: null,
+                botLink: null,
+                miniAppLink: null,
+                expiresAt: null,
+                id: undefined,
+              }
             : invitation,
         ),
       );
@@ -343,7 +363,14 @@ export function AdminPanel(): React.JSX.Element {
       await api.revokeInvite(inviteId);
       setRoleInvitations((current) => ({
         ...current,
-        [role]: { ...current[role], link: null, botLink: null, expiresAt: null },
+        [role]: {
+          ...current[role],
+          link: null,
+          botLink: null,
+          miniAppLink: null,
+          expiresAt: null,
+          id: undefined,
+        },
       }));
       setRoleInviteIds((current) => {
         const next = new Map(current);
@@ -414,34 +441,7 @@ export function AdminPanel(): React.JSX.Element {
       setCurrentUser(updated);
       setCanManage(true);
       setActiveTab("invites");
-      const [remoteInvites, remoteUsers] = await Promise.all([
-        api.listInvites().catch(() => [] as ApiInvite[]),
-        api.listUsers().catch(() => [] as ApiUser[]),
-      ]);
-      const activeInvites = remoteInvites.filter(isActiveInvite);
-      setInvitations((current) =>
-        current.map((invitation) => {
-          const found = activeInvites.find(
-            (invite) => invite.subgroup_number === invitation.subgroup,
-          );
-          return {
-            subgroup: invitation.subgroup,
-            link: null,
-            id: found?.id,
-            expiresAt: found?.expires_at ?? null,
-          };
-        }),
-      );
-      setInviteIds(
-        new Map(
-          activeInvites
-            .filter((invite) => invite.subgroup_number === 1 || invite.subgroup_number === 2)
-            .map((invite) => [invite.subgroup_number as Subgroup, invite.id]),
-        ),
-      );
-      const mapped = remoteUsers.map(toStudent);
-      setStudents(mapped);
-      setStudentRoles(new Map(mapped.map((s) => [s.id, s.role])));
+      await loadGroupContext(updated.group_id ?? null);
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("user-updated"));
       }

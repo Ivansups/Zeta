@@ -46,7 +46,7 @@ export function CreateGroupCard({
       </div>
 
       {error ? (
-        <div style={{ color: "var(--accent-red)", marginTop: "12px", fontSize: "14px" }}>
+        <div style={{ color: "var(--danger)", marginTop: "12px", fontSize: "14px" }}>
           {error}
         </div>
       ) : null}
@@ -61,7 +61,7 @@ export function CreateGroupCard({
           </label>
           <input
             id="group-name"
-            style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid var(--border-color)", background: "var(--input-bg)" }}
+            style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid var(--border)", background: "var(--surface-muted)" }}
             placeholder="Например, ПИ-221"
             required
             value={form.name}
@@ -78,7 +78,7 @@ export function CreateGroupCard({
           </label>
           <input
             id="group-faculty"
-            style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid var(--border-color)", background: "var(--input-bg)" }}
+            style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid var(--border)", background: "var(--surface-muted)" }}
             placeholder="Например, ФИТ"
             value={form.faculty}
             onChange={(e) => setForm({ ...form, faculty: e.target.value })}
@@ -94,7 +94,7 @@ export function CreateGroupCard({
           </label>
           <input
             id="group-university"
-            style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid var(--border-color)", background: "var(--input-bg)" }}
+            style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid var(--border)", background: "var(--surface-muted)" }}
             placeholder="Например, НИУ ВШЭ"
             value={form.university}
             onChange={(e) => setForm({ ...form, university: e.target.value })}
