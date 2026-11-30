@@ -374,7 +374,9 @@ async def test_inspect_workbook_lists_sheets_courses_and_groups(
     client: AsyncClient, db_session: AsyncSession, test_settings: Settings
 ) -> None:
     """The header-only endpoint lets the elder pick their own group."""
-    wb, _ = _new_two_course_workbook()
+    wb, ws = _new_two_course_workbook()
+    ws["G2"] = "Часы звонков"
+    ws["G3"] = "Направление"
 
     response = await client.post(
         "/schedule/inspect-workbook",
@@ -496,3 +498,101 @@ async def test_elder_imports_own_group_even_if_excel_profile_differs(
     assert response.status_code == 200, response.text
     assert response.json()["groups_processed"] == 1
     assert response.json()["pairs_saved"] == 1
+
+
+def _new_subgroup_workbook() -> tuple[Workbook, Worksheet]:
+    """Workbook where one group spans two subgroup columns."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = SHEET
+    ws["A1"] = "День недели"
+    ws["B1"] = "Часы звонков"
+    ws["C1"] = "1 курс"
+    ws.merge_cells("C1:D1")
+    ws["C2"] = "11 группа"
+    ws.merge_cells("C2:D2")
+    ws["C3"] = "Направление"
+    ws["C4"] = "профиль"
+    return wb, ws
+
+
+async def test_import_splits_two_subgroup_columns_into_subgroups(
+    client: AsyncClient, db_session: AsyncSession, test_settings: Settings
+) -> None:
+    """Two subgroup columns in one slot must become subgroup 1 and 2, not a 500."""
+    wb, ws = _new_subgroup_workbook()
+    ws["A5"] = "Понедельник"
+    ws["B5"] = "9:45 - 11:20"
+    ws["C5"] = "Ин.яз. доц. Вострикова И.Ю. 308П"
+    ws["D5"] = "ТИПиС ст.преп. Ермаков М.В. 387"
+    ws.merge_cells("A5:A6")
+    ws.merge_cells("B5:B6")
+
+    response = await client.post(
+        "/schedule/import",
+        headers=await _admin_headers(db_session, test_settings),
+        params={"sheet_name": SHEET, "course": "1", "group_name": "11 группа"},
+        files={"file": ("schedule.xlsx", _to_bytes(wb), XLSX_MIME)},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["pairs_saved"] == 2
+    pairs = (
+        (await db_session.execute(select(SchedulePair).order_by(SchedulePair.subgroup)))
+        .scalars()
+        .all()
+    )
+    assert [(pair.subgroup, pair.subject) for pair in pairs] == [
+        (1, "Ин.яз."),
+        (2, "ТИПиС"),
+    ]
+
+
+async def test_parse_numbers_pairs_by_time_slots(
+    client: AsyncClient, db_session: AsyncSession, test_settings: Settings
+) -> None:
+    """Each new time slot starts the next pair; a new day restarts numbering."""
+    wb, ws = _new_workbook()
+    ws["A5"] = "Понедельник"
+    ws["B5"] = "8:00 - 9:35"
+    ws["C5"] = "Математический анализ ст.преп. Иванов И.И. 101"
+    ws["B7"] = "9:45 - 11:20"
+    ws["C7"] = "Физика доц. Петров П.П. 202"
+    ws["A9"] = "Вторник"
+    ws["B9"] = "8:00 - 9:35"
+    ws["C9"] = "История асс. Сидоров С.С. 303"
+
+    data = await _parse(client, await _admin_headers(db_session, test_settings), wb)
+
+    pairs = {item["subject"]: item["pair_number"] for item in data["lessons"]}
+    assert pairs == {"Математический анализ": 1, "Физика": 2, "История": 1}
+
+
+async def test_conflicting_cells_in_one_slot_are_reported_for_manual_resolution(
+    client: AsyncClient, db_session: AsyncSession, test_settings: Settings
+) -> None:
+    """Cells that fight for one slot must surface as unresolved, not be dropped."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = SHEET
+    ws["A1"] = "День недели"
+    ws["B1"] = "Часы звонков"
+    ws["C1"] = "1 курс"
+    ws.merge_cells("C1:E1")
+    ws["C2"] = "22 группа"
+    ws.merge_cells("C2:E2")
+    ws["A5"] = "Понедельник"
+    ws["B5"] = "8:00 - 9:35"
+    ws["C5"] = "Математический анализ ст.преп. Иванов И.И. 101"
+    ws["D5"] = "Физика доц. Петров П.П. 202"
+    ws["E5"] = "История асс. Сидоров С.С. 303"
+
+    data = await _parse(client, await _admin_headers(db_session, test_settings), wb)
+
+    assert data["lessons"] == []
+    assert data["unresolved_count"] == 3
+    assert {item["raw_text"] for item in data["unresolved_cells"]} == {
+        "Математический анализ ст.преп. Иванов И.И. 101",
+        "Физика доц. Петров П.П. 202",
+        "История асс. Сидоров С.С. 303",
+    }

@@ -135,7 +135,6 @@ class ScheduleStorageService:
                     item.pair_number,
                     parity_val,
                     item.subgroup,
-                    item.subject.strip(),
                 )
                 if slot_key in seen_slots:
                     continue
