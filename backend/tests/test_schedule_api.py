@@ -465,3 +465,34 @@ async def test_import_can_limit_to_a_single_group(
         .all()
     )
     assert list(saved_groups) == ["Математический анализ"]
+
+
+async def test_elder_imports_own_group_even_if_excel_profile_differs(
+    client: AsyncClient, db_session: AsyncSession, test_settings: Settings
+) -> None:
+    """The Excel profile must not be compared with the group's university."""
+    group = Group(name="1 группа", faculty="ФКН", university="ВГУ")
+    db_session.add(group)
+    await db_session.flush()
+    elder_headers = await _auth_headers(
+        db_session,
+        test_settings,
+        telegram_id=9003,
+        role=RoleEnum.ELDER.value,
+        group_id=group.id,
+    )
+    wb, ws = _new_workbook()
+    ws["A5"] = "Понедельник"
+    ws["B5"] = "8:00 - 9:35"
+    ws["C5"] = "Математический анализ ст.преп. Иванов И.И. 101"
+
+    response = await client.post(
+        "/schedule/import",
+        headers=elder_headers,
+        params={"sheet_name": SHEET, "course": "1", "group_name": "1 группа"},
+        files={"file": ("schedule.xlsx", _to_bytes(wb), XLSX_MIME)},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["groups_processed"] == 1
+    assert response.json()["pairs_saved"] == 1
