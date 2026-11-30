@@ -180,7 +180,6 @@ class ScheduleExcelParser:
         max_col = ws.max_column
         max_row = ws.max_row
 
-        # 1. Parse header columns (Course, Group, Direction, Profile)
         column_meta = self._filter_column_meta(
             self._read_column_meta(ws), str(ws.title), course, group_name
         )
@@ -188,7 +187,6 @@ class ScheduleExcelParser:
         if max_row < 5 or max_col < 3:
             return result
 
-        # 2. Walk rows
         current_day: str = ""
         current_pair_num: int = 1
         current_time_start: str = "08:00"
