@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { api, type ApiInvitePreview, type ApiUser } from "@/lib/api";
 
@@ -37,13 +37,25 @@ function formatExpiry(iso: string): string {
 export default function InvitePage(): React.JSX.Element {
   const params = useParams();
   const router = useRouter();
-  const token = typeof params?.token === "string" ? params.token : "";
+  const rawToken = typeof params?.token === "string" ? params.token : "";
+  const token = rawToken.replace(/^invite_/, "").trim();
 
   const [status, setStatus] = useState<Status>("loading");
   const [errorMessage, setErrorMessage] = useState("");
+  const [joinError, setJoinError] = useState("");
   const [preview, setPreview] = useState<ApiInvitePreview | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [user, setUser] = useState<ApiUser | null>(null);
+
+  const redirectTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -83,18 +95,19 @@ export default function InvitePage(): React.JSX.Element {
   }, [token]);
 
   async function handleJoin(): Promise<void> {
+    if (status === "joining" || !token) return;
     setStatus("joining");
-    setErrorMessage("");
+    setJoinError("");
     try {
       const updated = await api.joinGroup(token);
       setUser(updated);
       setStatus("success");
-      setTimeout(() => {
+      redirectTimerRef.current = setTimeout(() => {
         router.push("/");
       }, 1200);
     } catch (err: unknown) {
-      setStatus("error");
-      setErrorMessage(
+      setStatus("ready");
+      setJoinError(
         err instanceof Error
           ? err.message
           : "Не удалось вступить в группу по этому приглашению.",
@@ -110,13 +123,13 @@ export default function InvitePage(): React.JSX.Element {
           role="status"
           style={{ justifyContent: "center", marginBottom: "20px" }}
         >
-          <KeyRound size={16} />
+          <KeyRound size={16} aria-hidden="true" />
           <span>Приглашение в группу Zeta</span>
         </div>
 
-        {status === "loading" || status === "joining" ? (
-          <div className="authenticating-status">
-            <LoaderCircle className="spin" size={32} />
+        {status === "loading" ? (
+          <div className="authenticating-status" role="status" aria-live="polite">
+            <LoaderCircle className="spin" size={32} aria-hidden="true" />
             <h2>
               {status === "loading"
                 ? "Проверяем приглашение..."
@@ -130,10 +143,10 @@ export default function InvitePage(): React.JSX.Element {
           </div>
         ) : null}
 
-        {status === "ready" && preview ? (
+        {(status === "ready" || status === "joining") && preview ? (
           <>
             <div className="login-icon">
-              <UserPlus size={28} />
+              <UserPlus size={28} aria-hidden="true" />
             </div>
             <h2>{preview.group_name ?? "Учебная группа"}</h2>
             <p className="login-copy">
@@ -147,14 +160,31 @@ export default function InvitePage(): React.JSX.Element {
               Ссылка действует до {formatExpiry(preview.expires_at)}
             </p>
 
+            {joinError ? (
+              <div
+                className="login-error-banner"
+                role="alert"
+                style={{ marginTop: "16px", textAlign: "left" }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <AlertCircle size={20} aria-hidden="true" />
+                  <span>{joinError}</span>
+                </div>
+              </div>
+            ) : null}
+
             {isAuthenticated ? (
               <button
                 className="button button-primary login-button"
                 type="button"
+                disabled={status === "joining"}
+                aria-busy={status === "joining"}
                 style={{ marginTop: "24px", width: "100%" }}
                 onClick={() => void handleJoin()}
               >
-                Присоединиться к группе
+                {status === "joining"
+                  ? "Вступаем в группу..."
+                  : "Присоединиться к группе"}
               </button>
             ) : (
               <Link
@@ -174,7 +204,11 @@ export default function InvitePage(): React.JSX.Element {
 
         {status === "success" ? (
           <div className="confirmed-status" role="status">
-            <CheckCircle2 size={36} color="var(--accent-green, #10b981)" />
+            <CheckCircle2
+              size={36}
+              color="var(--accent-green, #10b981)"
+              aria-hidden="true"
+            />
             <h2>Вы успешно вступили в группу!</h2>
             <p className="login-copy">
               {user?.group_name ? `Группа: «${user.group_name}»` : ""}
@@ -195,7 +229,7 @@ export default function InvitePage(): React.JSX.Element {
             style={{ flexDirection: "column", gap: "12px", alignItems: "center" }}
           >
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <AlertCircle size={20} />
+              <AlertCircle size={20} aria-hidden="true" />
               <span>{errorMessage}</span>
             </div>
             <div style={{ display: "flex", gap: "10px", marginTop: "12px" }}>

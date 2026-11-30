@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useParams, useRouter } from "next/navigation";
 
-import { api } from "@/lib/api";
+import { api, type ApiUser } from "@/lib/api";
 import { apiUser } from "@/lib/test-fixtures";
 
 import InvitePage from "./page";
@@ -110,6 +110,45 @@ describe("InvitePage", () => {
 
     expect(
       await screen.findByText(/Сначала покиньте текущую группу/i),
+    ).toBeInTheDocument();
+  });
+
+
+  it("strips invite_ prefix from token in route params", async () => {
+    mockedParams.mockReturnValue({ token: "invite_stripped-token" });
+    mockedApi.getMe.mockResolvedValue(null);
+
+    render(<InvitePage />);
+
+    expect(await screen.findByText("IU5-11B")).toBeInTheDocument();
+    expect(mockedApi.previewInvite).toHaveBeenCalledWith("stripped-token");
+  });
+
+  it("guards against duplicate in-flight join clicks", async () => {
+    const user = userEvent.setup();
+    mockedApi.getMe.mockResolvedValue(apiUser({ id: "user-1", group_id: null }));
+    let resolveJoin: (val: ApiUser) => void = () => {};
+    mockedApi.joinGroup.mockReturnValue(
+      new Promise((resolve) => {
+        resolveJoin = resolve;
+      }),
+    );
+
+    render(<InvitePage />);
+
+    const button = await screen.findByRole("button", {
+      name: "Присоединиться к группе",
+    });
+    await user.click(button);
+    await user.click(button);
+
+    expect(mockedApi.joinGroup).toHaveBeenCalledTimes(1);
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("aria-busy", "true");
+
+    resolveJoin(apiUser({ id: "user-1", group_id: "g-1" }));
+    expect(
+      await screen.findByText(/Вы успешно вступили в группу!/i),
     ).toBeInTheDocument();
   });
 });
