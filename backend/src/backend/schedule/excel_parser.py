@@ -18,6 +18,7 @@ from backend.schedule.models import (
     WorkbookInspection,
     WorkbookSheetInfo,
 )
+from backend.schedule.normalization import normalize_group_name
 
 TIME_REGEX = re.compile(r"(\d{1,2}:\d{2})\s*[-—–]\s*(\d{1,2}:\d{2})")
 COURSE_REGEX = re.compile(r"(\d+)\s*курс", re.IGNORECASE)
@@ -33,11 +34,6 @@ def normalize_time(t_str: str) -> str:
     if len(parts) == 2:
         return f"{int(parts[0]):02d}:{parts[1]}"
     return t_str.strip()
-
-
-def normalize_group_name(name: str) -> str:
-    """Collapse the stray whitespace present in real timetable headers."""
-    return " ".join(name.split())
 
 
 class ScheduleExcelParser:

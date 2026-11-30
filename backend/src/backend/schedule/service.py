@@ -10,8 +10,12 @@ from sqlalchemy.orm import selectinload
 from backend.auth.models import Group, RoleEnum, User
 from backend.schedule.db_models import SchedulePair
 from backend.schedule.models import ParsedLesson, WeekParity
-from backend.schedule.normalization import normalize_day_of_week, normalize_time
-from backend.schedule.permissions import assert_can_manage_group_schedule
+from backend.schedule.normalization import (
+    normalize_day_of_week,
+    normalize_group_name,
+    normalize_time,
+)
+from backend.schedule.permissions import can_manage_group_schedule
 from backend.schedule.schemas import SchedulePairCreate, SchedulePairUpdate
 
 
@@ -55,6 +59,32 @@ class ScheduleStorageService:
             await self.session.flush()
         return group
 
+    async def _groups_by_name(self, group_name: str) -> list[Group]:
+        """Find active groups by name, ignoring header whitespace differences."""
+        stmt = select(Group).where(Group.deleted_at.is_(None))
+        groups = (await self.session.execute(stmt)).scalars().all()
+        wanted = normalize_group_name(group_name)
+        return [group for group in groups if normalize_group_name(group.name) == wanted]
+
+    async def _resolve_import_group(
+        self, actor: User | None, group_name: str, faculty: str
+    ) -> Group:
+        """Map a parsed group to a database group the actor may manage."""
+        candidates = await self._groups_by_name(group_name)
+        if actor is not None and actor.role != RoleEnum.ADMIN.value:
+            own_first = sorted(candidates, key=lambda g: g.id != actor.group_id)
+            for group in own_first:
+                if await can_manage_group_schedule(actor, group.id, self.session):
+                    return group
+            raise PermissionError("Можно загружать расписание только для своих групп")
+
+        if candidates:
+            return candidates[0]
+        group = Group(name=normalize_group_name(group_name), faculty=faculty)
+        self.session.add(group)
+        await self.session.flush()
+        return group
+
     async def save_parsed_schedule(
         self, parsed_lessons: list[ParsedLesson], actor: User | None = None
     ) -> dict[str, int]:
@@ -76,21 +106,9 @@ class ScheduleStorageService:
         # cannot leave a partially wiped timetable behind.
         targets: dict[str, Group] = {}
         for group_name, lessons in grouped.items():
-            first = lessons[0]
-            if actor is not None and actor.role != RoleEnum.ADMIN.value:
-                group = await self.find_active_group(group_name, first.program)
-                if group is None:
-                    raise PermissionError(
-                        "Можно загружать расписание только для своих групп"
-                    )
-                await assert_can_manage_group_schedule(actor, group.id, self.session)
-                targets[group_name] = group
-            else:
-                targets[group_name] = await self.get_or_create_group(
-                    group_name=group_name,
-                    faculty=first.direction,
-                    university=first.program,
-                )
+            targets[group_name] = await self._resolve_import_group(
+                actor, group_name, lessons[0].direction
+            )
 
         total_pairs_saved = 0
         groups_processed = 0
