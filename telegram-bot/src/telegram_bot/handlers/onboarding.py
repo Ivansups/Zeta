@@ -4,6 +4,7 @@ import html
 import logging
 
 from aiogram import F, Router
+from aiogram.enums import ChatType
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import CallbackQuery, Message
 
@@ -64,6 +65,7 @@ async def start_handler(
     keyboard = build_onboarding_keyboard(
         settings.web_app_url,
         invite_token=invite_token,
+        private_chat=message.chat.type == ChatType.PRIVATE,
     )
     await message.answer(text, reply_markup=keyboard)
 

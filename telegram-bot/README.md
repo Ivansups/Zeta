@@ -67,7 +67,8 @@
    `https://zeta.example.com`. Домен должен отдаваться с валидным TLS-сертификатом.
 2. BotFather: `/setmenubutton` → URL `https://<домен>/tg-app`; при желании
    `/newapp` — отдельная ссылка `t.me/<bot>/<app>` и вкладка Apps в профиле бота.
-   Whitelist домена (`/setdomain`) для Mini App не нужен.
+   Whitelist домена (`/setdomain`) для Mini App не нужен, но он нужен Login
+   Widget на `/login` и инвайт-страницам — не удаляйте его.
 3. `TELEGRAM_BOT_TOKEN` в `backend` — токен **того же** бота: `initData`
    подписывается его токеном, иначе `POST /auth/telegram/webapp` вернёт 400.
 4. `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME` во `frontend` — username этого бота

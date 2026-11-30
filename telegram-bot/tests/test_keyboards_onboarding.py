@@ -26,6 +26,16 @@ def test_http_url_falls_back_to_regular_link() -> None:
     assert button.url == "http://localhost:3000/tg-app"
 
 
+def test_non_private_chat_falls_back_to_regular_link() -> None:
+    # Bot API allows `web_app` buttons only in private chats.
+    markup = build_onboarding_keyboard("https://zeta.example.com", private_chat=False)
+
+    button = _first_button(markup)
+
+    assert button.web_app is None
+    assert button.url == "https://zeta.example.com/tg-app"
+
+
 def test_invite_token_stays_a_regular_link() -> None:
     markup = build_onboarding_keyboard(
         "https://zeta.example.com", invite_token="secret123"
