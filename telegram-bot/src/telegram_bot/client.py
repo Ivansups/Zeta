@@ -12,6 +12,7 @@ from telegram_bot.api_models import (
     BotUser,
     ConfirmedHomework,
     HomeworkDraft,
+    InvitePreview,
 )
 
 logger = logging.getLogger(__name__)
@@ -174,3 +175,8 @@ class BackendClient:
             "/llm/ask", {"telegram_id": telegram_id, "question": question}
         )
         return _validate_payload(AskResponse, payload, "/llm/ask")
+
+    async def preview_invite(self, token: str) -> InvitePreview:
+        """Describe an invite without consuming it."""
+        payload = await self._post_json("/auth/invites/preview", {"token": token})
+        return _validate_payload(InvitePreview, payload, "/auth/invites/preview")

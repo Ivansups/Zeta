@@ -36,6 +36,7 @@ from backend.auth.schemas import (
     GroupHelperAddRequest,
     GroupHelperResponse,
     GroupResponse,
+    InvitePreviewResponse,
     InviteResponse,
     JoinGroupRequest,
     RoleInviteCreateRequest,
@@ -707,6 +708,27 @@ async def create_role_invite(
     resp.invite_url = invite_url
     resp.token = raw_token
     return resp
+
+
+@router.post("/invites/preview", response_model=InvitePreviewResponse)
+async def preview_invite(
+    payload: JoinGroupRequest,
+    service: Annotated[AuthService, Depends(get_auth_service)],
+) -> InvitePreviewResponse:
+    """Describe an invite before joining; never consumes it."""
+    try:
+        invite, group_name = await service.preview_invite(payload.token)
+    except ValueError as err:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(err),
+        ) from err
+    return InvitePreviewResponse(
+        group_name=group_name,
+        subgroup_number=invite.subgroup_number,
+        role=invite.role,
+        expires_at=invite.expires_at,
+    )
 
 
 @router.post("/invites/join", response_model=UserResponse)

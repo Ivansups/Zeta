@@ -158,7 +158,8 @@ test.describe("admin all-groups tab", () => {
     await expect(page.getByRole("status")).toContainText("создана");
 
     // The creator sees the freshly minted link once (that is intended).
-    // Secrecy is about the listing endpoint, which is covered by pytest.
-    await expect(panel.locator("input[readonly]")).toHaveValue(/\/invite\//);
+    // When NEXT_PUBLIC_TELEGRAM_BOT_USERNAME is set the primary value is the
+    // bot deep link, otherwise the web URL. Both contain the token.
+    await expect(panel.locator("input[readonly]")).toHaveValue(/invite/);
   });
 });

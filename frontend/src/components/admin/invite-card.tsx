@@ -5,8 +5,10 @@ import type { Subgroup } from "@/lib/types";
 
 export type Invitation = {
   subgroup: Subgroup;
-  /** Filled only right after creation: the raw token is never stored in plain form. */
+  /** Web link, filled only right after creation: the raw token is never stored. */
   link: string | null;
+  /** Telegram deep link for the same token, when the bot username is known. */
+  botLink?: string | null;
   id?: string;
   /** ISO date of the invite expiry, present while an active invite exists. */
   expiresAt?: string | null;
@@ -35,7 +37,8 @@ export function InviteCard({
   onCopy: (subgroup: Subgroup, link: string) => void;
   onRevoke: (subgroup: Subgroup) => void;
 }): React.JSX.Element {
-  const { subgroup, link, expiresAt } = invitation;
+  const { subgroup, link, botLink, expiresAt } = invitation;
+  const primaryLink = botLink ?? link;
   const hasActiveInvite = Boolean(link || expiresAt);
 
   return (
@@ -50,23 +53,36 @@ export function InviteCard({
         </div>
       </div>
 
-      {link ? (
+      {primaryLink ? (
         <div style={{ marginTop: "16px" }}>
           <label className="sr-only" htmlFor={`invite-${subgroup}`}>
             Ссылка для подгруппы {subgroup}
           </label>
+          <p className="invite-expiry-note" style={{ marginBottom: "6px" }}>
+            {botLink ? "Ссылка для Telegram" : "Ссылка для студентов"}
+          </p>
           <div className="invite-input-row">
-            <input id={`invite-${subgroup}`} readOnly value={link} />
+            <input id={`invite-${subgroup}`} readOnly value={primaryLink} />
             <button
               className="invite-input-copy-btn"
               type="button"
               aria-label={`Копировать ссылку для подгруппы ${subgroup}`}
               title="Копировать ссылку"
-              onClick={() => onCopy(subgroup, link)}
+              onClick={() => onCopy(subgroup, primaryLink)}
             >
               <Copy size={17} aria-hidden="true" />
             </button>
           </div>
+          {botLink && link ? (
+            <button
+              className="text-button"
+              type="button"
+              style={{ marginTop: "6px" }}
+              onClick={() => onCopy(subgroup, link)}
+            >
+              Скопировать веб-ссылку
+            </button>
+          ) : null}
           {expiresAt ? (
             <p className="invite-expiry-note">Действует до {formatExpiry(expiresAt)}</p>
           ) : null}

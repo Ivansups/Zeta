@@ -161,6 +161,21 @@ class AuthService:
         invite = await self._get_invite(raw_invite_token)
         return self._require_usable_invite(invite, datetime.now(UTC))
 
+    async def preview_invite(
+        self, raw_invite_token: str
+    ) -> tuple[InviteToken, str | None]:
+        """Describe an invite without consuming it or touching the user."""
+        invite = self._require_usable_invite(
+            await self._get_invite(raw_invite_token), datetime.now(UTC)
+        )
+        group_name = invite.group_name
+        if invite.group_id is not None:
+            group = await self.session.get(Group, invite.group_id)
+            if group is None or group.deleted_at is not None:
+                raise ValueError("Группа этого приглашения больше не существует")
+            group_name = group.name
+        return invite, group_name
+
     def _sync_bootstrap_admin(self, user: User, telegram_id: int) -> None:
         """Grant the admin role to listed IDs and revoke it when delisted."""
         is_listed = telegram_id in self._bootstrap_admin_ids()

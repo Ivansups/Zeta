@@ -93,6 +93,15 @@ class JoinGroupRequest(BaseModel):
     token: str = Field(..., min_length=1)
 
 
+class InvitePreviewResponse(BaseModel):
+    """Read-only description of an invite, safe to show before joining."""
+
+    group_name: str | None = None
+    subgroup_number: int | None = None
+    role: str
+    expires_at: datetime
+
+
 class InviteResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

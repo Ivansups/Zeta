@@ -10,7 +10,7 @@ import {
   type ApiInvite,
   type ApiUser,
 } from "@/lib/api";
-import { toAbsoluteInviteUrl } from "@/lib/invite-link";
+import { toAbsoluteInviteUrl, toBotInviteUrl } from "@/lib/invite-link";
 import type { Student, Subgroup } from "@/lib/types";
 
 import { AllGroupsCard } from "./admin/all-groups-card";
@@ -184,14 +184,18 @@ export function AdminPanel(): React.JSX.Element {
         ? selectedGroupId ?? currentUser?.group_id ?? undefined
         : undefined;
       const invite = await api.createStudentInvite(subgroup, adminGroupId);
+      const webLink = toAbsoluteInviteUrl(
+        invite.invite_url,
+        window.location.origin,
+      );
+      const botLink = toBotInviteUrl(
+        webLink,
+        process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME ?? "",
+      );
       setInvitations((current) =>
         current.map((item) =>
           item.subgroup === subgroup
-            ? {
-                ...item,
-                link: toAbsoluteInviteUrl(invite.invite_url, window.location.origin),
-                expiresAt: invite.expires_at,
-              }
+            ? { ...item, link: webLink, botLink, expiresAt: invite.expires_at }
             : item,
         ),
       );

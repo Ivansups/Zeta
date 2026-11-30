@@ -173,6 +173,13 @@ export type ApiInvite = {
   expires_at: string;
 };
 
+export type ApiInvitePreview = {
+  group_name?: string | null;
+  subgroup_number?: number | null;
+  role: string;
+  expires_at: string;
+};
+
 let refreshInFlight: Promise<boolean> | null = null;
 
 async function refreshSession(): Promise<boolean> {
@@ -419,6 +426,14 @@ export const api = {
       jsonInit("POST", { token: inviteToken }),
     );
     return handleResponse<ApiUser>(res);
+  },
+
+  async previewInvite(inviteToken: string): Promise<ApiInvitePreview> {
+    const res = await request(
+      "/api/auth/invites/preview",
+      jsonInit("POST", { token: inviteToken }),
+    );
+    return handleResponse<ApiInvitePreview>(res);
   },
 
   async listUsers(): Promise<ApiUser[]> {

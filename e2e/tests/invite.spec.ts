@@ -58,13 +58,25 @@ test.describe("invite links", () => {
     const input = panel.getByLabel("Ссылка для подгруппы 1");
     await expect(input).toBeVisible();
     const inviteUrl = await input.inputValue();
-    expect(inviteUrl).toMatch(/^https?:\/\/[^/]+\/invite\//);
+    const parsed = new URL(inviteUrl);
+    const token =
+      parsed.hostname === "t.me"
+        ? (parsed.searchParams.get("start") ?? "").replace(/^invite_/, "")
+        : (parsed.pathname.split("/").filter(Boolean).pop() ?? "");
+    expect(token).not.toBe("");
+    const webInviteUrl = `${new URL(elderPage.url()).origin}/invite/${token}`;
 
     const studentContext = await browser.newContext({ storageState: undefined });
     const studentPage = await studentContext.newPage();
     await loginAsUser(studentPage, studentId);
 
-    await studentPage.goto(inviteUrl);
+    await studentPage.goto(webInviteUrl);
+    await expect(
+      studentPage.getByRole("heading", { name: groupName }),
+    ).toBeVisible();
+    await studentPage
+      .getByRole("button", { name: "Присоединиться к группе" })
+      .click();
     await expect(
       studentPage.getByText("Вы успешно вступили в группу!"),
     ).toBeVisible();

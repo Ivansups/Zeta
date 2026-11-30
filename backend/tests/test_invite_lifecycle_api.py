@@ -219,3 +219,73 @@ async def test_admin_keeps_admin_role_after_joining_a_group(
     assert joined.status_code == 200
     assert joined.json()["role"] == "admin"
     assert joined.json()["group_name"] == "ADM-02"
+
+
+async def test_invite_preview_shows_target_without_consuming_it(
+    client: AsyncClient, test_settings: Settings, db_session: AsyncSession
+) -> None:
+    elder_access, _ = await _create_elder(client, test_settings, 9501, "PREV-01")
+    created = await client.post(
+        "/auth/invites/student",
+        json={"subgroup_number": 2},
+        headers={"Authorization": f"Bearer {elder_access}"},
+    )
+
+    preview = await client.post(
+        "/auth/invites/preview", json={"token": created.json()["token"]}
+    )
+
+    assert preview.status_code == 200
+    body = preview.json()
+    assert body["group_name"] == "PREV-01"
+    assert body["subgroup_number"] == 2
+    assert body["role"] == "student"
+    assert body["expires_at"]
+
+    invite = await db_session.get(InviteToken, created.json()["id"])
+    assert invite is not None
+    await db_session.refresh(invite)
+    assert invite.activations_count == 0
+
+
+async def test_invite_preview_rejects_expired_link(
+    client: AsyncClient, test_settings: Settings, db_session: AsyncSession
+) -> None:
+    elder_access, _ = await _create_elder(client, test_settings, 9502, "PREV-02")
+    created = await client.post(
+        "/auth/invites/student",
+        json={"subgroup_number": 1},
+        headers={"Authorization": f"Bearer {elder_access}"},
+    )
+    invite = await db_session.get(InviteToken, created.json()["id"])
+    assert invite is not None
+    invite.expires_at = datetime.now(UTC) - timedelta(minutes=1)
+    await db_session.commit()
+
+    preview = await client.post(
+        "/auth/invites/preview", json={"token": created.json()["token"]}
+    )
+
+    assert preview.status_code == 400
+    assert "истёк" in preview.json()["detail"].lower()
+
+
+async def test_invite_preview_rejects_revoked_link(
+    client: AsyncClient, test_settings: Settings, db_session: AsyncSession
+) -> None:
+    elder_access, _ = await _create_elder(client, test_settings, 9503, "PREV-03")
+    created = await client.post(
+        "/auth/invites/student",
+        json={"subgroup_number": 1},
+        headers={"Authorization": f"Bearer {elder_access}"},
+    )
+    invite = await db_session.get(InviteToken, created.json()["id"])
+    assert invite is not None
+    invite.is_revoked = True
+    await db_session.commit()
+
+    preview = await client.post(
+        "/auth/invites/preview", json={"token": created.json()["token"]}
+    )
+
+    assert preview.status_code == 400

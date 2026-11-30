@@ -4,7 +4,7 @@ import { api } from "@/lib/api";
 import { addDays, currentDayName, formatDayCaption } from "@/lib/week";
 
 import { TelegramMiniApp } from "./telegram-mini-app";
-import { apiPair } from "@/lib/test-fixtures";
+import { apiPair, apiUser } from "@/lib/test-fixtures";
 
 jest.mock("@/lib/api", () => ({
   api: {
@@ -78,6 +78,7 @@ describe("TelegramMiniApp", () => {
   afterEach(() => {
     delete window.Telegram;
     global.fetch = originalFetch;
+    window.history.replaceState({}, "", "/");
     jest.clearAllMocks();
   });
 
@@ -112,6 +113,30 @@ describe("TelegramMiniApp", () => {
       screen.getByRole("heading", { name: "Расписание" }),
     ).toBeInTheDocument();
     expect(screen.getByText("Математический анализ")).toBeInTheDocument();
+  });
+
+  it("accepts an invite passed by the bot deep link", async () => {
+    window.history.replaceState({}, "", "/tg-app?invite=invite-123");
+    const webApp = installTelegramWebApp();
+    const fetchMock = mockAuthFetch();
+    mockedApi.getMe.mockResolvedValue(
+      apiUser({ group_name: "IU5-11B", subgroup_number: 1 }),
+    );
+
+    render(<TelegramMiniApp />);
+
+    expect(
+      await screen.findByText(/Вы вступили в группу «IU5-11B», подгруппа 1/),
+    ).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/auth/telegram/webapp",
+      expect.objectContaining({
+        body: JSON.stringify({
+          init_data: webApp.initData,
+          invite_token: "invite-123",
+        }),
+      }),
+    );
   });
 
   it("switches days with the quick day buttons", async () => {

@@ -64,6 +64,7 @@ describe("AdminPage", () => {
 
   afterEach(() => {
     jest.clearAllMocks();
+    delete process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME;
   });
 
   it("shows invitation controls and marks management navigation active, hiding create_group tab for elder", async () => {
@@ -82,6 +83,25 @@ describe("AdminPage", () => {
     ).toHaveAttribute("aria-selected", "true");
     expect(await screen.findByText("Подгруппа 1")).toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: "Создать группу" })).not.toBeInTheDocument();
+  });
+
+  it("creates a Telegram deep link when the bot username is configured", async () => {
+    process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME = "zeta_bot";
+    const user = userEvent.setup();
+
+    render(<AdminPage />);
+
+    await screen.findByRole("tab", { name: "Приглашения" });
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Создать ссылку для подгруппы 1",
+      }),
+    );
+
+    const invitation = await screen.findByLabelText("Ссылка для подгруппы 1");
+    expect((invitation as HTMLInputElement).value).toBe(
+      "https://t.me/zeta_bot?start=invite_token-1",
+    );
   });
 
   it("creates, copies and revokes an invitation link with accessible feedback", async () => {

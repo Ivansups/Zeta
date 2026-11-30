@@ -30,6 +30,21 @@ type TelegramWebAppAuthResponse = {
 
 const SWIPE_THRESHOLD_PX = 48;
 
+function readInviteToken(): string | null {
+  if (typeof window !== "undefined") {
+    const fromQuery = new URLSearchParams(window.location.search).get("invite");
+    if (fromQuery) {
+      return fromQuery;
+    }
+  }
+
+  const startParam = getTelegramWebApp()?.initDataUnsafe?.start_param;
+  if (startParam?.startsWith("invite_")) {
+    return startParam.slice("invite_".length);
+  }
+  return null;
+}
+
 function isoDate(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
@@ -104,6 +119,7 @@ export function TelegramMiniApp(): React.JSX.Element {
   const [userName, setUserName] = useState("Студент");
   const [errorMessage, setErrorMessage] = useState("");
   const [initData, setInitData] = useState<string | null>(null);
+  const [inviteNotice, setInviteNotice] = useState("");
   const [dayIndex, setDayIndex] = useState(DEFAULT_DAY_INDEX);
   const [realLessons, setRealLessons] = useState<Lesson[]>([]);
   const [unboundHomeworks, setUnboundHomeworks] = useState<ApiHomework[]>([]);
@@ -146,10 +162,14 @@ export function TelegramMiniApp(): React.JSX.Element {
       setErrorMessage("");
 
       try {
+        const inviteToken = readInviteToken();
         const response = await fetch("/api/auth/telegram/webapp", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ init_data: rawInitData }),
+          body: JSON.stringify({
+            init_data: rawInitData,
+            ...(inviteToken ? { invite_token: inviteToken } : {}),
+          }),
         });
 
         if (!response.ok) {
@@ -164,6 +184,18 @@ export function TelegramMiniApp(): React.JSX.Element {
         const data = (await response.json()) as TelegramWebAppAuthResponse;
         setUserName(data.user?.display_name || "Студент");
         setStatus("ready");
+
+        if (inviteToken) {
+          const me = await api.getMe().catch(() => null);
+          const groupName = me?.group_name;
+          const subgroup = me?.subgroup_number ?? data.user?.subgroup_number;
+          setInviteNotice(
+            `Вы вступили в группу${groupName ? ` «${groupName}»` : ""}${
+              subgroup ? `, подгруппа ${subgroup}` : ""
+            }.`,
+          );
+        }
+
         await loadLessons(data.user?.group_id, data.user?.subgroup_number);
       } catch (error: unknown) {
         setErrorMessage(
@@ -309,6 +341,23 @@ export function TelegramMiniApp(): React.JSX.Element {
         </div>
         <span className="tg-app-user">{userName}</span>
       </header>
+
+      {inviteNotice ? (
+        <div
+          role="status"
+          style={{
+            margin: "0 16px 12px",
+            padding: "10px 12px",
+            borderRadius: "10px",
+            background: "var(--accent-green-soft, #ecfdf5)",
+            color: "var(--accent-green, #047857)",
+            fontSize: "14px",
+            fontWeight: 500,
+          }}
+        >
+          {inviteNotice}
+        </div>
+      ) : null}
 
       <main className="tg-app-main">
         <div className="tg-app-days" role="group" aria-label="Дни недели">
