@@ -11,6 +11,7 @@ jest.mock("@/lib/api", () => ({
     getMe: jest.fn(),
     listInvites: jest.fn(),
     createStudentInvite: jest.fn(),
+    createRoleInvite: jest.fn(),
     revokeInvite: jest.fn(),
     listUsers: jest.fn(),
     setUserRole: jest.fn(),
@@ -65,6 +66,7 @@ describe("AdminPage", () => {
   afterEach(() => {
     jest.clearAllMocks();
     delete process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME;
+    delete process.env.NEXT_PUBLIC_TELEGRAM_MINI_APP_NAME;
   });
 
   it("shows invitation controls and marks management navigation active, hiding create_group tab for elder", async () => {
@@ -102,6 +104,33 @@ describe("AdminPage", () => {
     expect((invitation as HTMLInputElement).value).toBe(
       "https://t.me/zeta_bot?start=invite_token-1",
     );
+  });
+
+  it("creates helper and curator invite links", async () => {
+    mockedApi.createRoleInvite.mockResolvedValue(
+      apiInvite({
+        id: "helper-invite",
+        role: "helper",
+        subgroup_number: null,
+        invite_url: "/invite/helper-token",
+      }),
+    );
+    const user = userEvent.setup();
+
+    render(<AdminPage />);
+
+    await screen.findByRole("tab", { name: "Приглашения" });
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Создать ссылку для роли Помощник",
+      }),
+    );
+
+    const invitation = await screen.findByLabelText("Ссылка для роли «помощник»");
+    expect((invitation as HTMLInputElement).value).toBe(
+      `${window.location.origin}/invite/helper-token`,
+    );
+    expect(mockedApi.createRoleInvite).toHaveBeenCalledWith("helper", undefined);
   });
 
   it("creates, copies and revokes an invitation link with accessible feedback", async () => {

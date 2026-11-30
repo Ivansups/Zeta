@@ -1,4 +1,4 @@
-import { toAbsoluteInviteUrl, toBotInviteUrl } from "./invite-link";
+import { toAbsoluteInviteUrl, toBotInviteUrl, toMiniAppInviteUrl } from "./invite-link";
 
 describe("toAbsoluteInviteUrl", () => {
   const origin = "https://zeta.example";
@@ -29,6 +29,20 @@ describe("toBotInviteUrl", () => {
 
   it("returns null when the link has no token", () => {
     expect(toBotInviteUrl("https://zeta.example/", "zeta_bot")).toBeNull();
+  });
+});
+
+describe("toMiniAppInviteUrl", () => {
+  it("builds a direct Mini App deep link", () => {
+    expect(
+      toMiniAppInviteUrl("https://zeta.example/invite/abc", "zeta_bot", "app"),
+    ).toBe("https://t.me/zeta_bot/app?startapp=invite_abc");
+  });
+
+  it("returns null without a Mini App short name", () => {
+    expect(
+      toMiniAppInviteUrl("https://zeta.example/invite/abc", "zeta_bot", ""),
+    ).toBeNull();
   });
 });
 

@@ -10,15 +10,52 @@ import {
   type ApiInvite,
   type ApiUser,
 } from "@/lib/api";
-import { toAbsoluteInviteUrl, toBotInviteUrl } from "@/lib/invite-link";
+import {
+  toAbsoluteInviteUrl,
+  toBotInviteUrl,
+  toMiniAppInviteUrl,
+} from "@/lib/invite-link";
 import type { Student, Subgroup } from "@/lib/types";
 
 import { AllGroupsCard } from "./admin/all-groups-card";
 import { CreateGroupCard } from "./admin/create-group-card";
-import { InviteCard, type Invitation } from "./admin/invite-card";
+import { InviteCard, type InvitationLink } from "./admin/invite-card";
 import { StudentsList } from "./admin/students-list";
 
 type Tab = "invites" | "students" | "create_group" | "all_groups";
+
+type RoleKind = "helper" | "curator";
+
+type SubgroupInvitation = InvitationLink & { subgroup: Subgroup };
+
+const ROLE_CARDS: ReadonlyArray<{
+  role: RoleKind;
+  title: string;
+  description: string;
+}> = [
+  {
+    role: "helper",
+    title: "Помощник",
+    description: "Ссылка для назначения помощника старосты",
+  },
+  {
+    role: "curator",
+    title: "Куратор",
+    description: "Ссылка для закрепления куратора со старшего курса",
+  },
+];
+
+function roleTitle(role: RoleKind): string {
+  return ROLE_CARDS.find((card) => card.role === role)?.title ?? role;
+}
+
+function activeRoleInvite(invite: ApiInvite | undefined): InvitationLink {
+  return {
+    link: null,
+    id: invite?.id,
+    expiresAt: invite?.expires_at ?? null,
+  };
+}
 
 const COLORS = ["blue", "green", "coral", "violet"] as const;
 
@@ -77,11 +114,20 @@ async function copyText(text: string): Promise<boolean> {
 export function AdminPanel(): React.JSX.Element {
   const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState<Tab>("invites");
-  const [invitations, setInvitations] = useState<Invitation[]>([
+  const [invitations, setInvitations] = useState<SubgroupInvitation[]>([
     { subgroup: 1, link: null },
     { subgroup: 2, link: null },
   ]);
   const [inviteIds, setInviteIds] = useState<ReadonlyMap<Subgroup, string>>(new Map());
+  const [roleInvitations, setRoleInvitations] = useState<
+    Record<RoleKind, InvitationLink>
+  >({
+    helper: { link: null },
+    curator: { link: null },
+  });
+  const [roleInviteIds, setRoleInviteIds] = useState<ReadonlyMap<RoleKind, string>>(
+    new Map(),
+  );
   const [students, setStudents] = useState<Student[]>([]);
   const [studentRoles, setStudentRoles] = useState<ReadonlyMap<string, Student["role"]>>(
     new Map(),
@@ -127,6 +173,19 @@ export function AdminPanel(): React.JSX.Element {
           .filter((invite) => invite.subgroup_number === 1 || invite.subgroup_number === 2)
           .map((invite) => [invite.subgroup_number as Subgroup, invite.id]),
       ),
+    );
+
+    const roleInvites = scopedInvites.filter(
+      (invite) => invite.role === "helper" || invite.role === "curator",
+    );
+    setRoleInvitations({
+      helper: activeRoleInvite(roleInvites.find((invite) => invite.role === "helper")),
+      curator: activeRoleInvite(
+        roleInvites.find((invite) => invite.role === "curator"),
+      ),
+    });
+    setRoleInviteIds(
+      new Map(roleInvites.map((invite) => [invite.role as RoleKind, invite.id])),
     );
 
     const mapped = scopedUsers.map(toStudent);
@@ -177,25 +236,37 @@ export function AdminPanel(): React.JSX.Element {
 
   const showCreateGroupTab = !currentUser?.group_id || currentUser?.role === "admin";
 
+  function resolveAdminGroupId(): string | undefined {
+    return currentUser?.role === "admin"
+      ? selectedGroupId ?? currentUser?.group_id ?? undefined
+      : undefined;
+  }
+
+  function inviteLinks(invite: ApiInvite): {
+    link: string;
+    botLink: string | null;
+    miniAppLink: string | null;
+  } {
+    const link = toAbsoluteInviteUrl(invite.invite_url, window.location.origin);
+    const botUsername = process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME ?? "";
+    return {
+      link,
+      botLink: toBotInviteUrl(link, botUsername),
+      miniAppLink: toMiniAppInviteUrl(
+        link,
+        botUsername,
+        process.env.NEXT_PUBLIC_TELEGRAM_MINI_APP_NAME ?? "",
+      ),
+    };
+  }
+
   async function createInvitation(subgroup: Subgroup): Promise<void> {
     try {
-      const adminGroupId =
-        currentUser?.role === "admin"
-        ? selectedGroupId ?? currentUser?.group_id ?? undefined
-        : undefined;
-      const invite = await api.createStudentInvite(subgroup, adminGroupId);
-      const webLink = toAbsoluteInviteUrl(
-        invite.invite_url,
-        window.location.origin,
-      );
-      const botLink = toBotInviteUrl(
-        webLink,
-        process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME ?? "",
-      );
+      const invite = await api.createStudentInvite(subgroup, resolveAdminGroupId());
       setInvitations((current) =>
         current.map((item) =>
           item.subgroup === subgroup
-            ? { ...item, link: webLink, botLink, expiresAt: invite.expires_at }
+            ? { ...item, ...inviteLinks(invite), expiresAt: invite.expires_at }
             : item,
         ),
       );
@@ -206,9 +277,31 @@ export function AdminPanel(): React.JSX.Element {
     }
   }
 
+  async function createRoleInvitation(role: RoleKind): Promise<void> {
+    try {
+      const invite = await api.createRoleInvite(role, resolveAdminGroupId());
+      setRoleInvitations((current) => ({
+        ...current,
+        [role]: { ...inviteLinks(invite), expiresAt: invite.expires_at },
+      }));
+      setRoleInviteIds((current) => new Map(current).set(role, invite.id));
+      showToast(`Ссылка для роли «${roleTitle(role)}» создана`);
+    } catch {
+      showToast("Не удалось создать ссылку. Попробуй позже.");
+    }
+  }
+
   async function copyInvitation(subgroup: Subgroup, link: string): Promise<void> {
     if (await copyText(link)) {
       showToast(`Ссылка скопирована для подгруппы ${subgroup}`);
+    } else {
+      showToast("Не удалось скопировать ссылку");
+    }
+  }
+
+  async function copyRoleInvitation(role: RoleKind, link: string): Promise<void> {
+    if (await copyText(link)) {
+      showToast(`Ссылка скопирована для роли «${roleTitle(role)}»`);
     } else {
       showToast("Не удалось скопировать ссылку");
     }
@@ -235,6 +328,29 @@ export function AdminPanel(): React.JSX.Element {
         return next;
       });
       showToast(`Ссылка отозвана для подгруппы ${subgroup}`);
+    } catch {
+      showToast("Не удалось отозвать ссылку. Попробуй позже.");
+    }
+  }
+
+  async function revokeRoleInvitation(role: RoleKind): Promise<void> {
+    const inviteId = roleInviteIds.get(role);
+    if (!inviteId) {
+      showToast("Активной ссылки для этой роли нет");
+      return;
+    }
+    try {
+      await api.revokeInvite(inviteId);
+      setRoleInvitations((current) => ({
+        ...current,
+        [role]: { ...current[role], link: null, botLink: null, expiresAt: null },
+      }));
+      setRoleInviteIds((current) => {
+        const next = new Map(current);
+        next.delete(role);
+        return next;
+      });
+      showToast(`Ссылка отозвана для роли «${roleTitle(role)}»`);
     } catch {
       showToast("Не удалось отозвать ссылку. Попробуй позже.");
     }
@@ -479,15 +595,38 @@ export function AdminPanel(): React.JSX.Element {
               «Все группы».
             </p>
           ) : (
-            invitations.map((invitation) => (
-              <InviteCard
-                invitation={invitation}
-                key={invitation.subgroup}
-                onCopy={copyInvitation}
-                onCreate={createInvitation}
-                onRevoke={revokeInvitation}
-              />
-            ))
+            <>
+              {invitations.map((invitation) => (
+                <InviteCard
+                  key={invitation.subgroup}
+                  title={`Подгруппа ${invitation.subgroup}`}
+                  description="Многоразовая ссылка для студентов подгруппы"
+                  invitation={invitation}
+                  linkLabel={`Ссылка для подгруппы ${invitation.subgroup}`}
+                  copyLabel={`Копировать ссылку для подгруппы ${invitation.subgroup}`}
+                  createLabel={`Создать ссылку для подгруппы ${invitation.subgroup}`}
+                  revokeLabel={`Отозвать ссылку для подгруппы ${invitation.subgroup}`}
+                  onCreate={() => createInvitation(invitation.subgroup)}
+                  onCopy={(link) => copyInvitation(invitation.subgroup, link)}
+                  onRevoke={() => revokeInvitation(invitation.subgroup)}
+                />
+              ))}
+              {ROLE_CARDS.map((card) => (
+                <InviteCard
+                  key={card.role}
+                  title={card.title}
+                  description={card.description}
+                  invitation={roleInvitations[card.role]}
+                  linkLabel={`Ссылка для роли «${card.title.toLowerCase()}»`}
+                  copyLabel={`Копировать ссылку для роли ${card.title}`}
+                  createLabel={`Создать ссылку для роли ${card.title}`}
+                  revokeLabel={`Отозвать ссылку для роли ${card.title}`}
+                  onCreate={() => createRoleInvitation(card.role)}
+                  onCopy={(link) => copyRoleInvitation(card.role, link)}
+                  onRevoke={() => revokeRoleInvitation(card.role)}
+                />
+              ))}
+            </>
           )}
         </section>
       )}

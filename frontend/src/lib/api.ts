@@ -413,6 +413,20 @@ export const api = {
     return handleResponse<ApiInvite[]>(res);
   },
 
+  async createRoleInvite(
+    role: "helper" | "curator",
+    groupId?: string,
+  ): Promise<ApiInvite> {
+    const res = await request(
+      "/api/auth/invites/role",
+      jsonInit("POST", {
+        role,
+        ...(groupId ? { group_id: groupId } : {}),
+      }),
+    );
+    return handleResponse<ApiInvite>(res);
+  },
+
   async revokeInvite(inviteId: string): Promise<void> {
     const res = await request(`/api/auth/invites/${inviteId}`, { method: "DELETE" });
     if (!res.ok) {

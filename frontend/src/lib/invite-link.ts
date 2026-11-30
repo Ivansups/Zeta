@@ -19,21 +19,37 @@ export function toBotInviteUrl(
   botUsername: string,
 ): string | null {
   const username = botUsername.trim();
-  if (!username) {
+  const token = inviteTokenFromUrl(webInviteUrl);
+  if (!username || !token) {
     return null;
   }
+  return `https://t.me/${username}?start=invite_${encodeURIComponent(token)}`;
+}
 
+/**
+ * Deep link that opens the Mini App directly, skipping the bot message.
+ * Works only when the Mini App has a short name registered in BotFather.
+ */
+export function toMiniAppInviteUrl(
+  webInviteUrl: string,
+  botUsername: string,
+  miniAppName: string,
+): string | null {
+  const username = botUsername.trim();
+  const appName = miniAppName.trim();
+  const token = inviteTokenFromUrl(webInviteUrl);
+  if (!username || !appName || !token) {
+    return null;
+  }
+  return `https://t.me/${username}/${appName}?startapp=invite_${encodeURIComponent(token)}`;
+}
+
+function inviteTokenFromUrl(webInviteUrl: string): string | null {
   let url: URL;
   try {
     url = new URL(webInviteUrl);
   } catch {
     return null;
   }
-
-  const token = url.pathname.split("/").filter(Boolean).pop();
-  if (!token) {
-    return null;
-  }
-
-  return `https://t.me/${username}?start=invite_${encodeURIComponent(token)}`;
+  return url.pathname.split("/").filter(Boolean).pop() ?? null;
 }
