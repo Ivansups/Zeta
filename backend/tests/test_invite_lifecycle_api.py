@@ -295,6 +295,7 @@ async def test_invite_preview_shows_target_without_consuming_it(
     assert preview.status_code == 200
     body = preview.json()
     assert body["group_name"] == "PREV-01"
+    assert body["group_id"] == created.json()["group_id"]
     assert body["subgroup_number"] == 2
     assert body["role"] == "student"
     assert body["expires_at"]
