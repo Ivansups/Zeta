@@ -735,6 +735,7 @@ async def preview_invite(
             detail=str(err),
         ) from err
     return InvitePreviewResponse(
+        group_id=invite.group_id,
         group_name=group_name,
         subgroup_number=invite.subgroup_number,
         role=invite.role,

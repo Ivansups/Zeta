@@ -110,6 +110,7 @@ class InvitePreviewRequest(BaseModel):
 class InvitePreviewResponse(BaseModel):
     """Read-only description of an invite, safe to show before joining."""
 
+    group_id: uuid.UUID | None = None
     group_name: str | None = None
     subgroup_number: int | None = None
     role: str

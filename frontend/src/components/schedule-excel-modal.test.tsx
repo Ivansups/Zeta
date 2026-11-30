@@ -7,6 +7,7 @@ import { ScheduleExcelModal } from "./schedule-excel-modal";
 
 jest.mock("@/lib/api", () => ({
   api: {
+    inspectScheduleWorkbook: jest.fn(),
     parseScheduleWorkbook: jest.fn(),
     importScheduleWorkbook: jest.fn(),
     createSchedulePair: jest.fn(),
@@ -15,24 +16,58 @@ jest.mock("@/lib/api", () => ({
 
 const mockedApi = api as jest.Mocked<typeof api>;
 
+const INSPECTION = {
+  sheets: [
+    {
+      name: "Расписание (бак., спец.)",
+      groups: [
+        { course: 1, name: "11 группа" },
+        { course: 1, name: "12 группа" },
+        { course: 2, name: "1 группа" },
+      ],
+    },
+    {
+      name: "Расписание (маг.)",
+      groups: [{ course: 1, name: "18 группа" }],
+    },
+  ],
+};
+
+const SCOPE = {
+  sheet_name: "Расписание (бак., спец.)",
+  course: 1,
+  group_name: "11 группа",
+};
+
 describe("ScheduleExcelModal", () => {
   const onImportComplete = jest.fn();
   const onClose = jest.fn();
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockedApi.inspectScheduleWorkbook.mockResolvedValue(INSPECTION);
   });
 
-  it("handles file upload, parses ambiguous cells and allows manual resolution", async () => {
+  function uploadFile(): void {
+    const file = new File(["dummy content"], "schedule.xlsx", {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
+    const fileInput = screen.getByLabelText(/Выбрать .xlsx файл/i, {
+      selector: "input",
+    });
+    fireEvent.change(fileInput, { target: { files: [file] } });
+  }
+
+  it("parses only the preselected elder group and imports it", async () => {
     const user = userEvent.setup();
 
     mockedApi.parseScheduleWorkbook.mockResolvedValue({
       lessons: [
         {
-          course: 2,
+          course: 1,
           direction: "09.03.01",
           program: null,
-          group: "БПИ-211",
+          group: "11 группа",
           subgroup: 1,
           day_of_week: "Понедельник",
           pair_number: 1,
@@ -50,8 +85,8 @@ describe("ScheduleExcelModal", () => {
       unresolved_cells: [
         {
           raw_text: "Спецкурс / проф. Смирнов",
-          course: 2,
-          group: "БПИ-211",
+          course: 1,
+          group: "11 группа",
           day_of_week: "Понедельник",
           pair_number: 2,
           start_time: "10:15",
@@ -74,43 +109,43 @@ describe("ScheduleExcelModal", () => {
       <ScheduleExcelModal
         open={true}
         groupId="test-group-id"
+        groupName="11 группа"
         onClose={onClose}
         onImportComplete={onImportComplete}
       />,
     );
 
-    expect(screen.getByText("Загрузка из Excel (.xlsx)")).toBeInTheDocument();
+    uploadFile();
 
-    // Upload file
-    const file = new File(["dummy content"], "schedule.xlsx", {
-      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    });
-    const fileInput = screen.getByLabelText(/Выбрать .xlsx файл/i, { selector: "input" });
-    fireEvent.change(fileInput, { target: { files: [file] } });
+    expect(await screen.findByLabelText("Группа")).toHaveValue("11 группа");
+    expect(mockedApi.parseScheduleWorkbook).not.toHaveBeenCalled();
 
-    // Expect ambiguous cell to be shown
+    await user.click(
+      screen.getByRole("button", { name: "Разобрать выбранную группу" }),
+    );
+
     expect(
       await screen.findByText(/Спорные \/ нераспознанные ячейки \(1\)/i),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Спецкурс \/ проф\. Смирнов/i)).toBeInTheDocument();
+    expect(mockedApi.parseScheduleWorkbook).toHaveBeenCalledWith(
+      expect.any(File),
+      SCOPE,
+    );
 
-    // Resolve the ambiguous cell
-    const resolveBtn = screen.getByRole("button", { name: /Добавить в расписание/i });
-    await user.click(resolveBtn);
-
-    // Now all cells should be resolved
+    await user.click(screen.getByRole("button", { name: /Добавить в расписание/i }));
     expect(
       await screen.findByText("Все ячейки таблицы успешно распознаны!"),
     ).toBeInTheDocument();
 
-    // Final import
-    const saveBtn = screen.getByRole("button", {
-      name: "Сохранить в расписание группы",
-    });
-    await user.click(saveBtn);
+    await user.click(
+      screen.getByRole("button", { name: "Сохранить в расписание группы" }),
+    );
 
     await waitFor(() => {
-      expect(mockedApi.importScheduleWorkbook).toHaveBeenCalledWith(file);
+      expect(mockedApi.importScheduleWorkbook).toHaveBeenCalledWith(
+        expect.any(File),
+        SCOPE,
+      );
       expect(mockedApi.createSchedulePair).toHaveBeenCalledWith(
         expect.objectContaining({
           group_id: "test-group-id",
@@ -121,6 +156,44 @@ describe("ScheduleExcelModal", () => {
       );
       expect(onImportComplete).toHaveBeenCalled();
       expect(onClose).toHaveBeenCalled();
+    });
+  });
+
+  it("re-parses when the user picks another course and group", async () => {
+    const user = userEvent.setup();
+    mockedApi.parseScheduleWorkbook.mockResolvedValue({
+      lessons: [],
+      unresolved_cells: [],
+      total_cells_processed: 0,
+      regex_parsed_count: 0,
+      llm_parsed_count: 0,
+      unresolved_count: 0,
+    });
+
+    render(
+      <ScheduleExcelModal
+        open={true}
+        groupName="11 группа"
+        onClose={onClose}
+        onImportComplete={onImportComplete}
+      />,
+    );
+
+    uploadFile();
+    await screen.findByLabelText("Группа");
+
+    await user.selectOptions(screen.getByLabelText("Курс"), "2");
+    await user.selectOptions(screen.getByLabelText("Группа"), "1 группа");
+    await user.click(
+      screen.getByRole("button", { name: "Разобрать выбранную группу" }),
+    );
+
+    await waitFor(() => {
+      expect(mockedApi.parseScheduleWorkbook).toHaveBeenCalledWith(expect.any(File), {
+        sheet_name: "Расписание (бак., спец.)",
+        course: 2,
+        group_name: "1 группа",
+      });
     });
   });
 });

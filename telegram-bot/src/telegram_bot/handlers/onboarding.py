@@ -9,6 +9,7 @@ from aiogram.enums import ChatType
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import CallbackQuery, Message
 
+from telegram_bot.api_models import InvitePreview
 from telegram_bot.client import (
     BackendAPIError,
     BackendClient,
@@ -55,6 +56,20 @@ def _parse_invite_token(args: str | None) -> str | None:
     return None
 
 
+async def _is_invite_creator_group_elder(
+    message: Message, backend_client: BackendClient, preview: InvitePreview
+) -> bool:
+    """Tell whether the sender already leads the invited group themselves."""
+    if not preview.group_id or message.from_user is None:
+        return False
+    try:
+        bot_user = await backend_client.get_telegram_user(message.from_user.id)
+    except (BackendAPIError, BackendClientError) as err:
+        logger.warning("Cannot resolve bot user for invite: %s", err)
+        return False
+    return bot_user.role == "elder" and bot_user.group_id == preview.group_id
+
+
 async def _answer_invite(
     message: Message,
     settings: Settings,
@@ -89,6 +104,12 @@ async def _answer_invite(
             reply_markup=build_invite_keyboard(
                 settings.web_app_url, invite_token, is_private=is_private
             ),
+        )
+        return
+
+    if await _is_invite_creator_group_elder(message, backend_client, preview):
+        await message.answer(
+            "Ты уже староста этой группы. Ссылка предназначена для студентов."
         )
         return
 

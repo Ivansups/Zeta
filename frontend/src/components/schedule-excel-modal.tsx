@@ -5,8 +5,10 @@ import { useState } from "react";
 
 import {
   api,
+  type ApiScheduleInspection,
   type ApiSchedulePairCreate,
   type ApiScheduleParseResult,
+  type ApiScheduleScope,
   type ApiUnresolvedCell,
 } from "@/lib/api";
 
@@ -15,19 +17,58 @@ import { Modal } from "./ui/modal";
 export type ScheduleExcelModalProps = {
   open: boolean;
   groupId?: string;
+  groupName?: string;
   onClose: () => void;
   onImportComplete: () => Promise<void>;
 };
 
 type ManualResolvedPair = ApiSchedulePairCreate & { id: string };
 
+type Selection = {
+  sheet: string;
+  course: number;
+  group: string;
+};
+
+function normalizeName(name: string): string {
+  return name.split(/\s+/).filter(Boolean).join(" ");
+}
+
+function pickDefaultSelection(
+  inspection: ApiScheduleInspection,
+  preferredGroup?: string,
+): Selection | null {
+  const wanted = normalizeName(preferredGroup ?? "");
+  if (wanted) {
+    for (const sheet of inspection.sheets) {
+      const match = sheet.groups.find(
+        (group) => normalizeName(group.name) === wanted,
+      );
+      if (match) {
+        return { sheet: sheet.name, course: match.course, group: match.name };
+      }
+    }
+  }
+  for (const sheet of inspection.sheets) {
+    const group = sheet.groups[0];
+    if (group) {
+      return { sheet: sheet.name, course: group.course, group: group.name };
+    }
+  }
+  return null;
+}
+
 export function ScheduleExcelModal({
   open,
   groupId,
+  groupName,
   onClose,
   onImportComplete,
 }: ScheduleExcelModalProps): React.JSX.Element | null {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [inspection, setInspection] = useState<ApiScheduleInspection | null>(null);
+  const [inspecting, setInspecting] = useState(false);
+  const [selection, setSelection] = useState<Selection | null>(null);
   const [parsing, setParsing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -42,6 +83,30 @@ export function ScheduleExcelModal({
     return null;
   }
 
+  const sheet = inspection?.sheets.find((item) => item.name === selection?.sheet);
+  const courses = [
+    ...new Set((sheet?.groups ?? []).map((group) => group.course)),
+  ].sort((a, b) => a - b);
+  const groups = (sheet?.groups ?? []).filter(
+    (group) => group.course === selection?.course,
+  );
+  const scope: ApiScheduleScope | null = selection
+    ? {
+        sheet_name: selection.sheet,
+        course: selection.course,
+        group_name: selection.group,
+      }
+    : null;
+
+  function resetParsedState(): void {
+    setParseResult(null);
+    setUnresolvedList([]);
+    setManuallyResolved([]);
+    setActiveCellSubject({});
+    setActiveCellParity({});
+    setActiveCellSubgroup({});
+  }
+
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>): Promise<void> {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -52,13 +117,40 @@ export function ScheduleExcelModal({
 
     setSelectedFile(file);
     setError("");
-    setParsing(true);
-    setParseResult(null);
-    setUnresolvedList([]);
-    setManuallyResolved([]);
+    setInspection(null);
+    setSelection(null);
+    resetParsedState();
+    setInspecting(true);
 
     try {
-      const result = await api.parseScheduleWorkbook(file);
+      const result = await api.inspectScheduleWorkbook(file);
+      const picked = pickDefaultSelection(result, groupName);
+      if (!picked) {
+        setError("В файле не найдены листы расписания с группами");
+        setSelectedFile(null);
+        return;
+      }
+      setInspection(result);
+      setSelection(picked);
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? err.message : "Не удалось прочитать шапку файла",
+      );
+      setSelectedFile(null);
+    } finally {
+      setInspecting(false);
+    }
+  }
+
+  async function handleParse(): Promise<void> {
+    if (!selectedFile || !scope) return;
+
+    setParsing(true);
+    setError("");
+    resetParsedState();
+
+    try {
+      const result = await api.parseScheduleWorkbook(selectedFile, scope);
       setParseResult(result);
       setUnresolvedList(result.unresolved_cells || []);
     } catch (err: unknown) {
@@ -99,6 +191,13 @@ export function ScheduleExcelModal({
     setUnresolvedList((prev) => prev.filter((_, i) => i !== index));
   }
 
+  function handleReset(): void {
+    setSelectedFile(null);
+    setInspection(null);
+    setSelection(null);
+    resetParsedState();
+  }
+
   async function handleFinalImport(): Promise<void> {
     if (!selectedFile) return;
 
@@ -106,10 +205,8 @@ export function ScheduleExcelModal({
     setError("");
 
     try {
-      // 1. Transactional batch import of recognized lessons from Excel
-      await api.importScheduleWorkbook(selectedFile);
+      await api.importScheduleWorkbook(selectedFile, scope ?? undefined);
 
-      // 2. Add manually resolved ambiguous cells
       if (manuallyResolved.length > 0) {
         for (const pair of manuallyResolved) {
           await api.createSchedulePair(pair).catch(() => null);
@@ -153,7 +250,7 @@ export function ScheduleExcelModal({
           </div>
         ) : null}
 
-        {!parseResult && !parsing ? (
+        {!parseResult && !parsing && !inspecting && !inspection ? (
           <div
             style={{
               border: "2px dashed var(--border-color, #e2e8f0)",
@@ -189,6 +286,107 @@ export function ScheduleExcelModal({
                 style={{ display: "none" }}
               />
             </label>
+          </div>
+        ) : null}
+
+        {inspecting ? (
+          <div style={{ textAlign: "center", padding: "40px 20px" }}>
+            <Loader2
+              size={36}
+              className="animate-spin"
+              style={{ margin: "0 auto 12px", color: "var(--primary, #3b82f6)" }}
+            />
+            <p style={{ fontWeight: 500 }}>Читаем шапку файла…</p>
+            <p style={{ fontSize: "13px", color: "var(--muted, #64748b)" }}>
+              Ищем листы, курсы и группы
+            </p>
+          </div>
+        ) : null}
+
+        {inspection && selection && !parseResult && !parsing ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+            <p style={{ fontSize: "13px", color: "var(--muted, #64748b)" }}>
+              Выберите лист, курс и группу — парсер обработает только её колонки.
+            </p>
+            <label style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+              <span style={{ fontSize: "13px", fontWeight: 500 }}>Лист</span>
+              <select
+                className="input-select"
+                value={selection.sheet}
+                onChange={(e) => {
+                  const next = inspection.sheets.find(
+                    (item) => item.name === e.target.value,
+                  );
+                  const first = next?.groups[0];
+                  setSelection(
+                    next && first
+                      ? { sheet: next.name, course: first.course, group: first.name }
+                      : null,
+                  );
+                }}
+              >
+                {inspection.sheets.map((item) => (
+                  <option key={item.name} value={item.name}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+              <span style={{ fontSize: "13px", fontWeight: 500 }}>Курс</span>
+              <select
+                className="input-select"
+                value={selection.course}
+                onChange={(e) => {
+                  const nextCourse = Number(e.target.value);
+                  const first = sheet?.groups.find(
+                    (group) => group.course === nextCourse,
+                  );
+                  if (first) {
+                    setSelection({ ...selection, course: nextCourse, group: first.name });
+                  }
+                }}
+              >
+                {courses.map((item) => (
+                  <option key={item} value={item}>
+                    {item} курс
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+              <span style={{ fontSize: "13px", fontWeight: 500 }}>Группа</span>
+              <select
+                className="input-select"
+                value={selection.group}
+                onChange={(e) =>
+                  setSelection({ ...selection, group: e.target.value })
+                }
+              >
+                {groups.map((item) => (
+                  <option key={item.name} value={item.name}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <div style={{ display: "flex", justifyContent: "space-between", marginTop: "8px" }}>
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={handleReset}
+              >
+                Выбрать другой файл
+              </button>
+              <button
+                type="button"
+                className="button button-primary"
+                onClick={() => void handleParse()}
+              >
+                Разобрать выбранную группу
+              </button>
+            </div>
           </div>
         ) : null}
 
@@ -238,7 +436,6 @@ export function ScheduleExcelModal({
               </div>
             </div>
 
-            {/* Блок «Спорные / нераспознанные ячейки» */}
             {unresolvedList.length > 0 ? (
               <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
@@ -359,10 +556,7 @@ export function ScheduleExcelModal({
               <button
                 type="button"
                 className="button button-secondary"
-                onClick={() => {
-                  setParseResult(null);
-                  setSelectedFile(null);
-                }}
+                onClick={handleReset}
                 disabled={saving}
               >
                 Выбрать другой файл

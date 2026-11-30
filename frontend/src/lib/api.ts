@@ -80,6 +80,26 @@ export type ApiScheduleParseResult = {
   unresolved_count: number;
 };
 
+export type ApiScheduleGroupOption = {
+  course: number;
+  name: string;
+};
+
+export type ApiScheduleSheetOption = {
+  name: string;
+  groups: ApiScheduleGroupOption[];
+};
+
+export type ApiScheduleInspection = {
+  sheets: ApiScheduleSheetOption[];
+};
+
+export type ApiScheduleScope = {
+  sheet_name: string;
+  course: number;
+  group_name: string;
+};
+
 export type ApiUser = {
   id: string;
   telegram_id: number;
@@ -258,6 +278,18 @@ function jsonInit(method: string, body?: unknown): RequestInit {
   };
 }
 
+function scheduleScopeQuery(scope?: ApiScheduleScope): string {
+  if (!scope) {
+    return "";
+  }
+  const query = new URLSearchParams({
+    sheet_name: scope.sheet_name,
+    course: String(scope.course),
+    group_name: scope.group_name,
+  });
+  return `?${query.toString()}`;
+}
+
 export const api = {
   async getMe(): Promise<ApiUser | null> {
     try {
@@ -341,25 +373,39 @@ export const api = {
     }
   },
 
-  async parseScheduleWorkbook(file: File): Promise<ApiScheduleParseResult> {
+  async inspectScheduleWorkbook(file: File): Promise<ApiScheduleInspection> {
     const formData = new FormData();
     formData.append("file", file);
-    const res = await request("/api/schedule/parse", {
+    const res = await request("/api/schedule/inspect-workbook", {
       method: "POST",
       body: formData,
     });
+    return handleResponse<ApiScheduleInspection>(res);
+  },
+
+  async parseScheduleWorkbook(
+    file: File,
+    scope?: ApiScheduleScope,
+  ): Promise<ApiScheduleParseResult> {
+    const formData = new FormData();
+    formData.append("file", file);
+    const res = await request(
+      `/api/schedule/parse${scheduleScopeQuery(scope)}`,
+      { method: "POST", body: formData },
+    );
     return handleResponse<ApiScheduleParseResult>(res);
   },
 
   async importScheduleWorkbook(
     file: File,
+    scope?: ApiScheduleScope,
   ): Promise<{ groups_processed: number; pairs_saved: number }> {
     const formData = new FormData();
     formData.append("file", file);
-    const res = await request("/api/schedule/import", {
-      method: "POST",
-      body: formData,
-    });
+    const res = await request(
+      `/api/schedule/import${scheduleScopeQuery(scope)}`,
+      { method: "POST", body: formData },
+    );
     return handleResponse<{ groups_processed: number; pairs_saved: number }>(res);
   },
 

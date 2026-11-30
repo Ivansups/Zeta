@@ -47,6 +47,12 @@ export default function InvitePage(): React.JSX.Element {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [user, setUser] = useState<ApiUser | null>(null);
 
+  const isOwnGroupElder =
+    isAuthenticated &&
+    user?.role === "elder" &&
+    Boolean(preview?.group_name) &&
+    user.group_name === preview?.group_name;
+
   const redirectTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
@@ -74,6 +80,7 @@ export default function InvitePage(): React.JSX.Element {
         ]);
         if (cancelled) return;
         setPreview(invite);
+        setUser(me);
         setIsAuthenticated(Boolean(me));
         setStatus("ready");
       } catch (err: unknown) {
@@ -173,7 +180,30 @@ export default function InvitePage(): React.JSX.Element {
               </div>
             ) : null}
 
-            {isAuthenticated ? (
+            {isOwnGroupElder ? (
+              <>
+                <div
+                  className="invite-badge"
+                  role="status"
+                  style={{
+                    justifyContent: "center",
+                    marginTop: "24px",
+                    padding: "12px",
+                  }}
+                >
+                  <span>
+                    Вы уже староста этой группы. Это ваша ссылка для студентов.
+                  </span>
+                </div>
+                <Link
+                  className="button button-primary login-button"
+                  href="/"
+                  style={{ marginTop: "16px", width: "100%" }}
+                >
+                  В панель управления
+                </Link>
+              </>
+            ) : isAuthenticated ? (
               <button
                 className="button button-primary login-button"
                 type="button"
@@ -196,9 +226,11 @@ export default function InvitePage(): React.JSX.Element {
               </Link>
             )}
 
-            <p className="login-copy" style={{ marginTop: "12px" }}>
-              Если вы уже состоите в другой группе, сначала выйдите из неё.
-            </p>
+            {isOwnGroupElder ? null : (
+              <p className="login-copy" style={{ marginTop: "12px" }}>
+                Если вы уже состоите в другой группе, сначала выйдите из неё.
+              </p>
+            )}
           </>
         ) : null}
 

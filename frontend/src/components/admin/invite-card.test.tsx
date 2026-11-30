@@ -26,7 +26,7 @@ describe("InviteCard", () => {
   it("shows the expiry date of an active invite whose raw link is gone", () => {
     renderCard({ link: null, expiresAt: "2026-12-05T10:00:00Z" });
 
-    expect(screen.getByText(/действует до/i)).toHaveTextContent("5 декабря");
+    expect(screen.getByText(/Ссылка активна/i)).toHaveTextContent("5 декабря");
     expect(
       screen.getByRole("button", { name: /создать ссылку/i }),
     ).toBeInTheDocument();
@@ -42,10 +42,10 @@ describe("InviteCard", () => {
     });
 
     expect(screen.getByDisplayValue("/invite/raw-token")).toBeInTheDocument();
-    expect(screen.getByText(/действует до/i)).toHaveTextContent("5 декабря");
+    expect(screen.getByText(/Ссылка активна/i)).toHaveTextContent("5 декабря");
   });
 
-  it("offers the Telegram deep link first and keeps the web link copyable", () => {
+  it("switches between link tabs and copies the selected link", () => {
     const onCopy = jest.fn();
     const webLink = "https://zeta.example/invite/raw-token";
     const botLink = "https://t.me/zeta_bot?start=invite_raw-token";
@@ -63,18 +63,26 @@ describe("InviteCard", () => {
     );
 
     expect(screen.getByDisplayValue(botLink)).toBeInTheDocument();
-    expect(screen.getByText("Ссылка для Telegram")).toBeInTheDocument();
+    expect(
+      screen.getByRole("tab", { name: "Telegram-ссылка" }),
+    ).toHaveAttribute("aria-selected", "true");
 
     fireEvent.click(
       screen.getByRole("button", { name: "Копировать ссылку для подгруппы 1" }),
     );
     expect(onCopy).toHaveBeenCalledWith(botLink);
 
-    fireEvent.click(screen.getByRole("button", { name: /Скопировать веб-ссылку/ }));
+    fireEvent.click(screen.getByRole("tab", { name: "Ссылка для браузера" }));
+    expect(screen.getByDisplayValue(webLink)).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Копировать ссылку для подгруппы 1" }),
+    );
     expect(onCopy).toHaveBeenLastCalledWith(webLink);
 
+    fireEvent.click(screen.getByRole("tab", { name: "Mini App" }));
+    expect(screen.getByDisplayValue(miniAppLink)).toBeInTheDocument();
     fireEvent.click(
-      screen.getByRole("button", { name: /Скопировать.*Mini App/ }),
+      screen.getByRole("button", { name: "Копировать ссылку для подгруппы 1" }),
     );
     expect(onCopy).toHaveBeenLastCalledWith(miniAppLink);
   });

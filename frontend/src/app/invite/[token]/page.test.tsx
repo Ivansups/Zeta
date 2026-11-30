@@ -114,6 +114,29 @@ describe("InvitePage", () => {
   });
 
 
+  it("warns an elder that the link is their own student invite", async () => {
+    mockedApi.getMe.mockResolvedValue(
+      apiUser({
+        id: "user-1",
+        role: "elder",
+        group_id: "group-1",
+        group_name: "IU5-11B",
+      }),
+    );
+
+    render(<InvitePage />);
+
+    expect(
+      await screen.findByText(/Вы уже староста этой группы/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "В панель управления" }),
+    ).toHaveAttribute("href", "/");
+    expect(
+      screen.queryByRole("button", { name: "Присоединиться к группе" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("strips invite_ prefix from token in route params", async () => {
     mockedParams.mockReturnValue({ token: "invite_stripped-token" });
     mockedApi.getMe.mockResolvedValue(null);

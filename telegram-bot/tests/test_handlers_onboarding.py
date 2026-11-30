@@ -12,7 +12,7 @@ from aiogram.types import (
 )
 from pydantic import SecretStr
 
-from telegram_bot.api_models import InvitePreview
+from telegram_bot.api_models import BotUser, InvitePreview
 from telegram_bot.client import BackendAPIError, BackendClient, BackendClientError
 from telegram_bot.config import Settings
 from telegram_bot.handlers.fallback import unknown_message_handler
@@ -35,6 +35,7 @@ def dummy_settings() -> Settings:
 def mock_message() -> MagicMock:
     message = MagicMock(spec=Message)
     user = MagicMock(spec=User)
+    user.id = 42
     user.full_name = "Иван Иванов"
     message.from_user = user
     message.chat = MagicMock(spec=Chat)
@@ -166,6 +167,32 @@ async def test_start_handler_with_invite_deep_link(
     assert any(
         button.url == "https://test.zeta.local/invite/secret123" for button in buttons
     )
+
+
+async def test_start_handler_warns_elder_about_own_invite(
+    mock_message: MagicMock,
+    dummy_settings: Settings,
+    backend_client: AsyncMock,
+) -> None:
+    from aiogram.filters import CommandObject
+
+    backend_client.preview_invite.return_value = InvitePreview(
+        group_id="group-1",
+        group_name="ИУ5-11Б",  # noqa: RUF001
+        subgroup_number=None,
+        role="student",
+        expires_at=datetime(2026, 12, 8, tzinfo=UTC),
+    )
+    backend_client.get_telegram_user.return_value = BotUser(
+        telegram_id=42, role="elder", group_id="group-1"
+    )
+    cmd = CommandObject(prefix="/", command="start", args="invite_secret123")
+
+    await start_handler(mock_message, dummy_settings, backend_client, command=cmd)
+
+    text = mock_message.answer.call_args.args[0]
+    assert "Ты уже староста этой группы" in text
+    assert mock_message.answer.call_args.kwargs.get("reply_markup") is None
 
 
 async def test_start_handler_with_invalid_invite(
