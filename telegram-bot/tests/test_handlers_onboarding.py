@@ -30,6 +30,8 @@ def mock_message() -> MagicMock:
     user = MagicMock(spec=User)
     user.full_name = "Иван Иванов"
     message.from_user = user
+    message.chat = MagicMock()
+    message.chat.type = "private"
     message.answer = AsyncMock()
     return message
 
@@ -180,3 +182,52 @@ async def test_start_handler_with_unreachable_backend_keeps_fallback(
     assert "Не удалось проверить" in text  # noqa: RUF001
     reply_markup = kwargs.get("reply_markup")
     assert isinstance(reply_markup, InlineKeyboardMarkup)
+
+
+async def test_start_handler_ignores_non_invite_args(
+    mock_message: MagicMock,
+    dummy_settings: Settings,
+    backend_client: AsyncMock,
+) -> None:
+    from aiogram.filters import CommandObject
+
+    cmd = CommandObject(prefix="/", command="start", args="help_something")
+    await start_handler(mock_message, dummy_settings, backend_client, command=cmd)
+
+    backend_client.preview_invite.assert_not_called()
+    text = mock_message.answer.call_args.args[0]
+    assert "Я бот платформы" in text
+
+
+async def test_start_handler_server_error_reports_temporary_failure(
+    mock_message: MagicMock,
+    dummy_settings: Settings,
+    backend_client: AsyncMock,
+) -> None:
+    from aiogram.filters import CommandObject
+
+    backend_client.preview_invite.side_effect = BackendAPIError(
+        500, "Internal Server Error"
+    )
+    cmd = CommandObject(prefix="/", command="start", args="invite_secret123")
+    await start_handler(mock_message, dummy_settings, backend_client, command=cmd)
+
+    text = mock_message.answer.call_args.args[0]
+    assert "временно недоступен" in text.lower()
+    assert "недействительна" not in text.lower()
+
+
+async def test_start_handler_in_group_chat_prompts_private_chat(
+    mock_message: MagicMock,
+    dummy_settings: Settings,
+    backend_client: AsyncMock,
+) -> None:
+    from aiogram.filters import CommandObject
+
+    mock_message.chat.type = "group"
+    cmd = CommandObject(prefix="/", command="start", args="invite_secret123")
+    await start_handler(mock_message, dummy_settings, backend_client, command=cmd)
+
+    backend_client.preview_invite.assert_not_called()
+    text = mock_message.answer.call_args.args[0]
+    assert "личные сообщения" in text.lower()

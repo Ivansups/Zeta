@@ -2,6 +2,7 @@
 
 import html
 import logging
+import re
 
 from aiogram import F, Router
 from aiogram.filters import Command, CommandObject, CommandStart
@@ -32,7 +33,10 @@ ROLE_LABELS = {
     "helper": "помощник",
     "curator": "куратор",
     "elder": "староста",
+    "admin": "администратор",
 }
+
+_INVITE_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{4,128}$")
 
 router = Router(name="onboarding")
 
@@ -42,9 +46,12 @@ def _parse_invite_token(args: str | None) -> str | None:
     if not args:
         return None
     value = args.strip()
-    if value.startswith("invite_"):
-        return value[len("invite_") :] or None
-    return value or None
+    if not value.startswith("invite_"):
+        return None
+    token = value[len("invite_") :].strip()
+    if token and _INVITE_TOKEN_RE.match(token):
+        return token
+    return None
 
 
 async def _answer_invite(
@@ -55,42 +62,69 @@ async def _answer_invite(
     invite_token: str,
 ) -> None:
     """Show what the invite leads to and offer the Mini App join button."""
+    is_private = getattr(message.chat, "type", "private") == "private"
     try:
         preview = await backend_client.preview_invite(invite_token)
     except BackendAPIError as err:
-        logger.info("Invite preview rejected: %s", err)
+        if err.status_code in (400, 404):
+            logger.info("Invite preview rejected: %s", err)
+            await message.answer(
+                "Ссылка-приглашение недействительна или устарела. "
+                "Попроси старосту прислать новую."
+            )
+            return
+        logger.error("Invite preview backend error: %s", err)
         await message.answer(
-            "Ссылка-приглашение недействительна или устарела. "
-            "Попроси старосту прислать новую."
+            "Сервис временно недоступен. Попробуй открыть ссылку позже.",
+            reply_markup=build_invite_keyboard(
+                settings.web_app_url, invite_token, is_private=is_private
+            ),
         )
         return
     except BackendClientError as err:
         logger.warning("Invite preview failed: %s", err)
         await message.answer(
             "Не удалось проверить приглашение. Попробуй открыть ссылку позже.",  # noqa: RUF001
-            reply_markup=build_invite_keyboard(settings.web_app_url, invite_token),
+            reply_markup=build_invite_keyboard(
+                settings.web_app_url, invite_token, is_private=is_private
+            ),
         )
         return
 
-    group = html.escape(preview.group_name or "учебную группу")
     subgroup = (
         f" · подгруппа {preview.subgroup_number}"
         if preview.subgroup_number is not None
         else ""
     )
-    role = ROLE_LABELS.get(preview.role, preview.role)
+    role = html.escape(ROLE_LABELS.get(preview.role, preview.role))
     expires = preview.expires_at.strftime("%d.%m.%Y")
+
+    if preview.group_name:
+        group_line = (
+            f"Приглашение в группу <b>{html.escape(preview.group_name)}</b>{subgroup}."
+        )
+    else:
+        group_line = f"Приглашение в учебную группу{subgroup}."
+
+    if is_private and settings.web_app_url.startswith("https://"):
+        cta = (
+            "Нажми «Вступить в группу» — откроется Mini App, "
+            "и ты сразу увидишь расписание."
+        )
+    else:
+        cta = "Нажми «Открыть в браузере», чтобы войти и присоединиться к группе."
 
     text = (
         f"Привет, {user_name}! 👋\n\n"
-        f"Приглашение в группу <b>{group}</b>{subgroup}.\n"
+        f"{group_line}\n"
         f"Роль: {role}. Ссылка действует до {expires}.\n\n"
-        "Нажми «Вступить в группу» — откроется Mini App, "
-        "и ты сразу увидишь расписание."
+        f"{cta}"
     )
     await message.answer(
         text,
-        reply_markup=build_invite_keyboard(settings.web_app_url, invite_token),
+        reply_markup=build_invite_keyboard(
+            settings.web_app_url, invite_token, is_private=is_private
+        ),
     )
 
 
@@ -107,6 +141,11 @@ async def start_handler(
 
     invite_token = _parse_invite_token(command.args if command else None)
     if invite_token:
+        if getattr(message.chat, "type", "private") != "private":
+            await message.answer(
+                "Для активации ссылки-приглашения перейдите в личные сообщения с ботом."  # noqa: RUF001
+            )
+            return
         await _answer_invite(message, settings, backend_client, user_name, invite_token)
         return
 
