@@ -212,8 +212,19 @@ class AuthService:
                 )
             )
 
-    async def _apply_invite(self, user: User, raw_invite_token: str) -> None:
-        """Validate and apply an invite token to a user."""
+    async def _apply_invite(
+        self,
+        user: User,
+        raw_invite_token: str,
+        *,
+        reject_existing_elder: bool = False,
+    ) -> None:
+        """Validate and apply an invite token to a user.
+
+        An elder who follows their own group link keeps the elder role: a
+        student invite must never leave the group without an elder. The web
+        join endpoint reports this as an error instead of silently ignoring it.
+        """
         invite = self._require_usable_invite(
             await self._get_invite(raw_invite_token, for_update=True),
             datetime.now(UTC),
@@ -235,6 +246,11 @@ class AuthService:
             group = await self.session.get(Group, target_group_id)
             if group is None or group.deleted_at is not None:
                 raise ValueError("Группа этого приглашения больше не существует")
+
+        if user.group_id == target_group_id and user.role == RoleEnum.ELDER.value:
+            if reject_existing_elder:
+                raise ValueError("Вы уже являетесь старостой этой группы")
+            return
 
         if user.group_id is not None and user.group_id != target_group_id:
             if invite.role == RoleEnum.HELPER.value and target_group_id is not None:
@@ -274,7 +290,7 @@ class AuthService:
 
     async def apply_invite_to_user(self, user: User, raw_invite_token: str) -> User:
         """Apply an invite to an already authenticated user and commit."""
-        await self._apply_invite(user, raw_invite_token)
+        await self._apply_invite(user, raw_invite_token, reject_existing_elder=True)
         audit = AuditLog(
             user_id=user.id,
             event="INVITE_APPLIED",
