@@ -22,6 +22,7 @@ from backend.schedule.normalization import normalize_group_name
 
 TIME_REGEX = re.compile(r"(\d{1,2}:\d{2})\s*[-—–]\s*(\d{1,2}:\d{2})")
 COURSE_REGEX = re.compile(r"(\d+)\s*курс", re.IGNORECASE)
+NON_GROUP_HEADERS = {"числитель", "знаменатель", "часы звонков"}
 
 
 class ScheduleStructureError(ValueError):
@@ -81,13 +82,23 @@ class ScheduleExcelParser:
             course_num = int(course_match.group(1)) if course_match else 1
 
             group_name = normalize_group_name(group_val)
-            if group_name:
+            if group_name and group_name.lower() not in NON_GROUP_HEADERS:
                 column_meta[c] = {
                     "course": course_num,
                     "group": group_name,
                     "direction": direction_val.strip(),
                     "program": program_val.strip() or None,
+                    "subgroup": None,
                 }
+
+        group_columns: dict[tuple[int, str], list[int]] = {}
+        for c, meta in column_meta.items():
+            group_columns.setdefault((meta["course"], meta["group"]), []).append(c)
+        for columns in group_columns.values():
+            if len(columns) != 2:
+                continue
+            for subgroup, c in enumerate(sorted(columns), start=1):
+                column_meta[c]["subgroup"] = subgroup
         return column_meta
 
     def inspect_workbook(self, wb: Workbook) -> WorkbookInspection:
@@ -184,26 +195,37 @@ class ScheduleExcelParser:
             return result
 
         current_day: str = ""
-        current_pair_num: int = 1
+        current_pair_num: int = 0
         current_time_start: str = "08:00"
         current_time_end: str = "09:35"
 
         processed_ranges: set[tuple[int, int, int, int]] = set()
+        lesson_records: list[tuple[ParsedLesson, str]] = []
+        slot_first: dict[tuple[object, ...], int] = {}
+        conflicted: set[int] = set()
+        unresolved_keys: set[tuple[object, ...]] = set()
 
         r = 5
         while r <= max_row:
             day_val = self._get_cell_value(ws, r, 1)
             if day_val and str(day_val).strip():
-                current_day = str(day_val).strip()
+                day_text = str(day_val).strip()
+                if day_text != current_day:
+                    current_day = day_text
+                    current_pair_num = 0
 
             time_val = self._get_cell_value(ws, r, 2)
-            if time_val and str(time_val).strip():
+            time_range = self._resolve_merge_range(ws, r, 2)
+            is_new_slot = bool(time_val and str(time_val).strip()) and (
+                time_range is None or time_range[0] == r
+            )
+            if is_new_slot:
+                current_pair_num += 1
                 match = TIME_REGEX.search(str(time_val))
                 if match:
                     current_time_start = normalize_time(match.group(1))
                     current_time_end = normalize_time(match.group(2))
 
-            time_range = self._resolve_merge_range(ws, r, 2)
             pair_row_start = time_range[0] if time_range else r
             pair_row_end = time_range[1] if time_range else r + 1
 
@@ -248,20 +270,32 @@ class ScheduleExcelParser:
 
                 if not cell_data:
                     for target_col in range(min_c, max_c + 1):
-                        if target_col in column_meta:
-                            meta = column_meta[target_col]
-                            result.unresolved_cells.append(
-                                UnresolvedCell(
-                                    raw_text=cell_text,
-                                    course=meta["course"],
-                                    group=meta["group"],
-                                    day_of_week=current_day,
-                                    pair_number=current_pair_num,
-                                    start_time=current_time_start,
-                                    end_time=current_time_end,
-                                    week_parity=parity,
-                                )
+                        if target_col not in column_meta:
+                            continue
+                        meta = column_meta[target_col]
+                        unresolved_key = (
+                            cell_text,
+                            meta["course"],
+                            meta["group"],
+                            current_day,
+                            current_pair_num,
+                            parity,
+                        )
+                        if unresolved_key in unresolved_keys:
+                            continue
+                        unresolved_keys.add(unresolved_key)
+                        result.unresolved_cells.append(
+                            UnresolvedCell(
+                                raw_text=cell_text,
+                                course=meta["course"],
+                                group=meta["group"],
+                                day_of_week=current_day,
+                                pair_number=current_pair_num,
+                                start_time=current_time_start,
+                                end_time=current_time_end,
+                                week_parity=parity,
                             )
+                        )
                     continue
 
                 for target_col in range(min_c, max_c + 1):
@@ -273,7 +307,7 @@ class ScheduleExcelParser:
                         direction=meta["direction"],
                         program=meta["program"],
                         group=meta["group"],
-                        subgroup=None,
+                        subgroup=meta["subgroup"],
                         day_of_week=current_day,
                         pair_number=current_pair_num,
                         start_time=current_time_start,
@@ -289,8 +323,54 @@ class ScheduleExcelParser:
                         notes=cell_data.notes,
                         parsed_by=cell_data.parsed_by,
                     )
-                    result.lessons.append(lesson)
+                    slot_key = (
+                        lesson.group,
+                        lesson.day_of_week,
+                        lesson.pair_number,
+                        lesson.week_parity,
+                        lesson.subgroup,
+                    )
+                    first_index = slot_first.get(slot_key)
+                    if first_index is None:
+                        slot_first[slot_key] = len(lesson_records)
+                    elif lesson_records[first_index][0].subject != lesson.subject:
+                        conflicted.add(first_index)
+                        conflicted.add(len(lesson_records))
+                    lesson_records.append((lesson, cell_text))
 
             r += 1
 
+        for index, (lesson, raw_text) in enumerate(lesson_records):
+            if index not in conflicted:
+                result.lessons.append(lesson)
+                continue
+            if lesson.parsed_by == "regex":
+                result.regex_parsed_count -= 1
+            else:
+                result.llm_parsed_count -= 1
+            unresolved_key = (
+                raw_text,
+                lesson.course,
+                lesson.group,
+                lesson.day_of_week,
+                lesson.pair_number,
+                lesson.week_parity,
+            )
+            if unresolved_key in unresolved_keys:
+                continue
+            unresolved_keys.add(unresolved_key)
+            result.unresolved_cells.append(
+                UnresolvedCell(
+                    raw_text=raw_text,
+                    course=lesson.course,
+                    group=lesson.group,
+                    day_of_week=lesson.day_of_week,
+                    pair_number=lesson.pair_number,
+                    start_time=lesson.start_time,
+                    end_time=lesson.end_time,
+                    week_parity=lesson.week_parity,
+                )
+            )
+
+        result.unresolved_count = len(result.unresolved_cells)
         return result
