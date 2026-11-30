@@ -43,7 +43,8 @@ async def test_start_handler(mock_message: MagicMock, dummy_settings: Settings) 
     reply_markup = kwargs.get("reply_markup")
     assert isinstance(reply_markup, InlineKeyboardMarkup)
     assert any(
-        button.url == "https://test.zeta.local"
+        button.web_app is not None
+        and button.web_app.url == "https://test.zeta.local/tg-app"
         for row in reply_markup.inline_keyboard
         for button in row
     )

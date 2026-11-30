@@ -1,0 +1,37 @@
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+from telegram_bot.keyboards.onboarding import build_onboarding_keyboard
+
+
+def _first_button(markup: InlineKeyboardMarkup) -> InlineKeyboardButton:
+    return markup.inline_keyboard[0][0]
+
+
+def test_https_url_opens_mini_app_inside_telegram() -> None:
+    markup = build_onboarding_keyboard("https://zeta.example.com")
+
+    button = _first_button(markup)
+
+    assert button.web_app is not None
+    assert button.web_app.url == "https://zeta.example.com/tg-app"
+    assert button.url is None
+
+
+def test_http_url_falls_back_to_regular_link() -> None:
+    markup = build_onboarding_keyboard("http://localhost:3000")
+
+    button = _first_button(markup)
+
+    assert button.web_app is None
+    assert button.url == "http://localhost:3000/tg-app"
+
+
+def test_invite_token_stays_a_regular_link() -> None:
+    markup = build_onboarding_keyboard(
+        "https://zeta.example.com", invite_token="secret123"
+    )
+
+    button = _first_button(markup)
+
+    assert button.web_app is None
+    assert button.url == "https://zeta.example.com/invite/secret123"
