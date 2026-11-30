@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import { expect, test, waitForSessionRefresh } from "./fixtures";
+import type { Locator, Page } from "@playwright/test";
 
 /**
  * UI flows added by feat/integration-admin-schedule-hardening:
@@ -33,6 +33,20 @@ async function createGroupViaUi(page: Page, name: string): Promise<void> {
   await expect(
     page.getByRole("status").filter({ hasText: name }),
   ).toBeVisible();
+  await waitForSessionRefresh(page);
+}
+
+async function selectDropdown(
+  page: Page,
+  dialog: Locator,
+  label: string,
+  option: string | RegExp,
+): Promise<void> {
+  await dialog.getByRole("combobox", { name: label }).click();
+  await page
+    .getByRole("listbox")
+    .getByRole("option", { name: option, exact: typeof option === "string" })
+    .click();
 }
 
 test.describe("schedule pair editor", () => {
@@ -50,8 +64,8 @@ test.describe("schedule pair editor", () => {
       dialog.getByRole("heading", { name: "Новая пара в расписании" }),
     ).toBeVisible();
 
-    await dialog.getByLabel("День недели").selectOption("Среда");
-    await dialog.getByLabel("Номер пары").selectOption("3");
+    await selectDropdown(page, dialog, "День недели", "Среда");
+    await selectDropdown(page, dialog, "Номер пары", /^Пара 3 /);
     await dialog.getByLabel("Предмет *").fill("UI Матанализ");
     await dialog.getByLabel("Аудитория / Корпус").fill("ауд. 500");
     await dialog.getByLabel("Примечания (через запятую)").fill("ДО, ВУЦ");
@@ -71,8 +85,8 @@ test.describe("schedule pair editor", () => {
     await page.goto("/");
     await page.getByRole("button", { name: "Добавить пару в расписание" }).click();
     let dialog = page.getByRole("dialog");
-    await dialog.getByLabel("День недели").selectOption("Вторник");
-    await dialog.getByLabel("Номер пары").selectOption("2");
+    await selectDropdown(page, dialog, "День недели", "Вторник");
+    await selectDropdown(page, dialog, "Номер пары", /^Пара 2 /);
     await dialog.getByLabel("Предмет *").fill("Старый предмет");
     await dialog.getByRole("button", { name: /Сохранить|Добавить/ }).click();
     await expect(page.getByRole("status")).toContainText("добавлена");

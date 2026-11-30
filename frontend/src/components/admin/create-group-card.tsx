@@ -53,10 +53,14 @@ export function CreateGroupCard({
 
       <form onSubmit={handleSubmit} style={{ marginTop: "20px", display: "flex", flexDirection: "column", gap: "14px" }}>
         <div>
-          <label style={{ display: "block", marginBottom: "6px", fontSize: "14px", fontWeight: 500 }}>
+          <label
+            htmlFor="group-name"
+            style={{ display: "block", marginBottom: "6px", fontSize: "14px", fontWeight: 500 }}
+          >
             Название группы *
           </label>
           <input
+            id="group-name"
             style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid var(--border-color)", background: "var(--input-bg)" }}
             placeholder="Например, ПИ-221"
             required
@@ -66,10 +70,14 @@ export function CreateGroupCard({
         </div>
 
         <div>
-          <label style={{ display: "block", marginBottom: "6px", fontSize: "14px", fontWeight: 500 }}>
+          <label
+            htmlFor="group-faculty"
+            style={{ display: "block", marginBottom: "6px", fontSize: "14px", fontWeight: 500 }}
+          >
             Факультет / Институт
           </label>
           <input
+            id="group-faculty"
             style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid var(--border-color)", background: "var(--input-bg)" }}
             placeholder="Например, ФИТ"
             value={form.faculty}
@@ -78,10 +86,14 @@ export function CreateGroupCard({
         </div>
 
         <div>
-          <label style={{ display: "block", marginBottom: "6px", fontSize: "14px", fontWeight: 500 }}>
+          <label
+            htmlFor="group-university"
+            style={{ display: "block", marginBottom: "6px", fontSize: "14px", fontWeight: 500 }}
+          >
             Университет
           </label>
           <input
+            id="group-university"
             style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid var(--border-color)", background: "var(--input-bg)" }}
             placeholder="Например, НИУ ВШЭ"
             value={form.university}

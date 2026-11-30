@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test.describe("homework board", () => {
   test("renders the kanban with timeline columns", async ({ page }) => {

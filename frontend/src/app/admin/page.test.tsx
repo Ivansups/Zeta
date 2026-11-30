@@ -103,7 +103,9 @@ describe("AdminPage", () => {
     );
 
     const invitation = await screen.findByLabelText("Ссылка для подгруппы 1");
-    expect((invitation as HTMLInputElement).value).toContain("/invite/");
+    expect((invitation as HTMLInputElement).value).toBe(
+      `${window.location.origin}/invite/token-1`,
+    );
 
     await user.click(
       screen.getByRole("button", { name: "Копировать ссылку для подгруппы 1" }),

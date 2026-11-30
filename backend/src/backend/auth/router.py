@@ -283,9 +283,16 @@ async def login_dev(
         )
 
     invite_token = payload.invite_token if payload else None
+    custom_telegram_id = payload.telegram_id if payload else None
+    telegram_id = custom_telegram_id or settings.dev_login_telegram_id
+    display_name = (
+        f"Тестовый пользователь {telegram_id}"
+        if custom_telegram_id is not None
+        else "Тестовый пользователь"
+    )
     user, access_token, raw_refresh = await service.get_or_create_user(
-        telegram_id=settings.dev_login_telegram_id,
-        display_name="Тестовый пользователь",
+        telegram_id=telegram_id,
+        display_name=display_name,
         username="dev_login",
         invite_token=invite_token,
         user_agent=request.headers.get("user-agent"),

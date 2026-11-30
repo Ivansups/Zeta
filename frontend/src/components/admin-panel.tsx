@@ -10,6 +10,7 @@ import {
   type ApiInvite,
   type ApiUser,
 } from "@/lib/api";
+import { toAbsoluteInviteUrl } from "@/lib/invite-link";
 import type { Student, Subgroup } from "@/lib/types";
 
 import { AllGroupsCard } from "./admin/all-groups-card";
@@ -186,7 +187,11 @@ export function AdminPanel(): React.JSX.Element {
       setInvitations((current) =>
         current.map((item) =>
           item.subgroup === subgroup
-            ? { ...item, link: invite.invite_url, expiresAt: invite.expires_at }
+            ? {
+                ...item,
+                link: toAbsoluteInviteUrl(invite.invite_url, window.location.origin),
+                expiresAt: invite.expires_at,
+              }
             : item,
         ),
       );

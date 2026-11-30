@@ -62,6 +62,8 @@ class TelegramWebAppAuthRequest(BaseModel):
 
 class DevLoginRequest(BaseModel):
     invite_token: str | None = None
+    # Honoured only while dev login is enabled; lets E2E act as a second user.
+    telegram_id: int | None = Field(default=None, gt=0)
 
 
 class TokenResponse(BaseModel):

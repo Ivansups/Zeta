@@ -544,6 +544,31 @@ async def test_dev_login_rejected_in_production(
     assert resp.status_code == 403
 
 
+async def test_dev_login_accepts_custom_telegram_id_for_test_users(
+    client: AsyncClient, test_settings: Settings
+) -> None:
+    """E2E needs a second identity to accept an invite from another account."""
+    test_settings.dev_login_enabled = True
+    test_settings.dev_login_telegram_id = 8402
+
+    resp = await client.post("/auth/dev-login", json={"telegram_id": 8500})
+
+    assert resp.status_code == 200
+    user = resp.json()["user"]
+    assert user["telegram_id"] == 8500
+    assert user["display_name"] == "Тестовый пользователь 8500"
+
+
+async def test_dev_login_custom_telegram_id_disabled_with_dev_login(
+    client: AsyncClient, test_settings: Settings
+) -> None:
+    test_settings.dev_login_enabled = False
+
+    resp = await client.post("/auth/dev-login", json={"telegram_id": 8501})
+
+    assert resp.status_code == 403
+
+
 async def test_login_sets_refresh_cookie_for_the_api_proxy(
     client: AsyncClient, test_settings: Settings
 ) -> None:
