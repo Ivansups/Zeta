@@ -17,11 +17,12 @@ def create_session_factory(database_url: str) -> async_sessionmaker[AsyncSession
 
 
 @lru_cache
-def _default_session_factory() -> async_sessionmaker[AsyncSession]:
+def default_session_factory() -> async_sessionmaker[AsyncSession]:
+    """Build the process-wide session factory from the configured database URL."""
     return create_session_factory(Settings().database_url)
 
 
 async def get_session() -> AsyncGenerator[AsyncSession]:
     """FastAPI dependency yielding a request-scoped `AsyncSession`."""
-    async with _default_session_factory()() as session:
+    async with default_session_factory()() as session:
         yield session

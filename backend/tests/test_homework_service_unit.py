@@ -56,12 +56,20 @@ async def test_elder_can_create_homework_for_own_group() -> None:
     mock_session.commit.assert_awaited_once()
 
 
+def _empty_scalar_result() -> MagicMock:
+    """Result of a lookup that found no rows (e.g. no group_elders link)."""
+    result = MagicMock()
+    result.scalar_one_or_none.return_value = None
+    return result
+
+
 @pytest.mark.asyncio
 async def test_student_cannot_create_homework() -> None:
     group_id = uuid.uuid4()
     student = _user(RoleEnum.STUDENT.value, group_id=group_id)
 
     mock_session = AsyncMock()
+    mock_session.execute.return_value = _empty_scalar_result()
     service = HomeworkService(session=mock_session)
     data = HomeworkCreate(
         title="Самовольное ДЗ",
@@ -83,6 +91,7 @@ async def test_elder_cannot_create_homework_for_other_group() -> None:
     elder_a = _user(RoleEnum.ELDER.value, group_id=group_a)
 
     mock_session = AsyncMock()
+    mock_session.execute.return_value = _empty_scalar_result()
     service = HomeworkService(session=mock_session)
     data = HomeworkCreate(
         title="ДЗ для чужой группы",
@@ -104,6 +113,7 @@ async def test_student_cannot_view_other_group_homework() -> None:
     student_a = _user(RoleEnum.STUDENT.value, group_id=group_a)
 
     mock_session = AsyncMock()
+    mock_session.execute.return_value = _empty_scalar_result()
     service = HomeworkService(session=mock_session)
 
     with pytest.raises(HTTPException) as exc_info:
@@ -157,7 +167,7 @@ async def test_student_cannot_update_homework() -> None:
     mock_session = AsyncMock()
     mock_result = MagicMock()
     mock_result.scalar_one_or_none.return_value = hw
-    mock_session.execute.return_value = mock_result
+    mock_session.execute.side_effect = [mock_result, _empty_scalar_result()]
 
     service = HomeworkService(session=mock_session)
 
@@ -214,7 +224,7 @@ async def test_confirm_draft_forbidden_for_student() -> None:
     mock_session = AsyncMock()
     mock_result = MagicMock()
     mock_result.scalar_one_or_none.return_value = draft
-    mock_session.execute.return_value = mock_result
+    mock_session.execute.side_effect = [mock_result, _empty_scalar_result()]
 
     service = HomeworkService(session=mock_session)
     with pytest.raises(HTTPException) as exc_info:
@@ -242,7 +252,7 @@ async def test_cancel_draft_forbidden_for_other_group() -> None:
     mock_session = AsyncMock()
     mock_result = MagicMock()
     mock_result.scalar_one_or_none.return_value = draft
-    mock_session.execute.return_value = mock_result
+    mock_session.execute.side_effect = [mock_result, _empty_scalar_result()]
 
     service = HomeworkService(session=mock_session)
     with pytest.raises(HTTPException) as exc_info:

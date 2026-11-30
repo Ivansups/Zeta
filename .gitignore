@@ -19,3 +19,8 @@ __pycache__/
 
 # Agent harness skills
 /skills/
+
+# Playwright (e2e package)
+/e2e/test-results/
+/e2e/playwright-report/
+/e2e/playwright/.auth/

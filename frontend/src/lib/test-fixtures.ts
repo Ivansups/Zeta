@@ -131,6 +131,7 @@ export function apiInvite(overrides: Partial<ApiInvite>): ApiInvite {
     subgroup_number: 1,
     invite_url: "/invite/token",
     created_at: "2026-11-20T10:00:00Z",
+    expires_at: "2026-11-27T10:00:00Z",
     ...overrides,
   };
 }

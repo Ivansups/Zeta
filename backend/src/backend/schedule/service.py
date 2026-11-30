@@ -7,9 +7,12 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from backend.auth.models import Group
+from backend.auth.models import Group, RoleEnum, User
 from backend.schedule.db_models import SchedulePair
 from backend.schedule.models import ParsedLesson, WeekParity
+from backend.schedule.normalization import normalize_day_of_week, normalize_time
+from backend.schedule.permissions import assert_can_manage_group_schedule
+from backend.schedule.schemas import SchedulePairCreate, SchedulePairUpdate
 
 
 class ScheduleStorageService:
@@ -18,17 +21,30 @@ class ScheduleStorageService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
+    async def find_active_group(
+        self, group_name: str, university: str | None = None
+    ) -> Group | None:
+        """Find a non-deleted group by name (and university when known)."""
+        cleaned_name = group_name.strip()
+        univ_cond = (
+            Group.university == university
+            if university is not None
+            else Group.university.is_(None)
+        )
+        stmt = select(Group).where(
+            Group.name == cleaned_name, univ_cond, Group.deleted_at.is_(None)
+        )
+        return (await self.session.execute(stmt)).scalar_one_or_none()
+
     async def get_or_create_group(
         self,
         group_name: str,
         faculty: str | None = None,
         university: str | None = None,
     ) -> Group:
-        """Find an existing group by name or create a new one."""
+        """Find an existing active group by name or create a new one."""
         cleaned_name = group_name.strip()
-        stmt = select(Group).where(Group.name == cleaned_name)
-        result = await self.session.execute(stmt)
-        group = result.scalar_one_or_none()
+        group = await self.find_active_group(cleaned_name, university)
         if group is None:
             group = Group(
                 name=cleaned_name,
@@ -40,12 +56,13 @@ class ScheduleStorageService:
         return group
 
     async def save_parsed_schedule(
-        self, parsed_lessons: list[ParsedLesson]
+        self, parsed_lessons: list[ParsedLesson], actor: User | None = None
     ) -> dict[str, int]:
         """Save parsed lessons into database transactionally and idempotently.
 
         For each group present in the parsed lessons, existing schedule pairs are
-        replaced with the newly parsed pairs.
+        replaced with the newly parsed pairs. A non-admin ``actor`` may only
+        replace timetables of groups they manage, and may not create new groups.
         """
         if not parsed_lessons:
             return {"groups_processed": 0, "pairs_saved": 0}
@@ -55,16 +72,31 @@ class ScheduleStorageService:
             g_name = lesson.group.strip()
             grouped.setdefault(g_name, []).append(lesson)
 
+        # Authorize every group before deleting anything, so a rejected import
+        # cannot leave a partially wiped timetable behind.
+        targets: dict[str, Group] = {}
+        for group_name, lessons in grouped.items():
+            first = lessons[0]
+            if actor is not None and actor.role != RoleEnum.ADMIN.value:
+                group = await self.find_active_group(group_name, first.program)
+                if group is None:
+                    raise PermissionError(
+                        "Можно загружать расписание только для своих групп"
+                    )
+                await assert_can_manage_group_schedule(actor, group.id, self.session)
+                targets[group_name] = group
+            else:
+                targets[group_name] = await self.get_or_create_group(
+                    group_name=group_name,
+                    faculty=first.direction,
+                    university=first.program,
+                )
+
         total_pairs_saved = 0
         groups_processed = 0
 
         for group_name, lessons in grouped.items():
-            first = lessons[0]
-            group = await self.get_or_create_group(
-                group_name=group_name,
-                faculty=first.direction,
-                university=first.program,
-            )
+            group = targets[group_name]
             groups_processed += 1
 
             await self.session.execute(
@@ -78,9 +110,10 @@ class ScheduleStorageService:
                     if isinstance(item.week_parity, WeekParity)
                     else str(item.week_parity)
                 )
+                day_of_week = normalize_day_of_week(item.day_of_week)
                 slot_key = (
                     group.id,
-                    item.day_of_week.strip(),
+                    day_of_week,
                     item.pair_number,
                     parity_val,
                     item.subgroup,
@@ -98,10 +131,10 @@ class ScheduleStorageService:
                 pair = SchedulePair(
                     group_id=group.id,
                     subgroup=item.subgroup,
-                    day_of_week=item.day_of_week.strip(),
+                    day_of_week=day_of_week,
                     pair_number=item.pair_number,
-                    start_time=item.start_time.strip(),
-                    end_time=item.end_time.strip(),
+                    start_time=normalize_time(item.start_time),
+                    end_time=normalize_time(item.end_time),
                     week_parity=parity_val,
                     subject=item.subject.strip(),
                     subject_id=item.subject_id,
@@ -110,7 +143,7 @@ class ScheduleStorageService:
                     room=item.room,
                     is_online=item.is_online,
                     lesson_type=lesson_type_val,
-                    notes=", ".join(item.notes) if item.notes else None,
+                    notes=item.notes or [],
                 )
                 self.session.add(pair)
                 total_pairs_saved += 1
@@ -173,3 +206,82 @@ class ScheduleStorageService:
             subgroup=subgroup,
             week_parity=week_parity,
         )
+
+    async def create_pair(
+        self, group_id: uuid.UUID, data: SchedulePairCreate
+    ) -> SchedulePair:
+        """Create and save a single schedule pair."""
+        pair = SchedulePair(
+            group_id=group_id,
+            subgroup=data.subgroup,
+            day_of_week=normalize_day_of_week(data.day_of_week),
+            pair_number=data.pair_number,
+            start_time=normalize_time(data.start_time),
+            end_time=normalize_time(data.end_time),
+            week_parity=data.week_parity.lower(),
+            subject=data.subject.strip(),
+            subject_id=data.subject_id,
+            teacher=data.teacher,
+            teacher_title=data.teacher_title,
+            room=data.room,
+            building=data.building,
+            is_online=data.is_online,
+            lesson_type=data.lesson_type,
+            notes=data.notes,
+        )
+        self.session.add(pair)
+        await self.session.commit()
+        return pair
+
+    async def get_pair(self, pair_id: uuid.UUID) -> SchedulePair | None:
+        """Fetch a single pair by primary key with its group relationship."""
+        stmt = (
+            select(SchedulePair)
+            .options(selectinload(SchedulePair.group))
+            .where(SchedulePair.id == pair_id)
+        )
+        result = await self.session.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def update_pair(
+        self, pair: SchedulePair, data: SchedulePairUpdate
+    ) -> SchedulePair:
+        """Apply partial updates to an existing timetable pair."""
+        if data.day_of_week is not None:
+            pair.day_of_week = normalize_day_of_week(data.day_of_week)
+        if data.pair_number is not None:
+            pair.pair_number = data.pair_number
+        if data.start_time is not None:
+            pair.start_time = normalize_time(data.start_time)
+        if data.end_time is not None:
+            pair.end_time = normalize_time(data.end_time)
+        if data.week_parity is not None:
+            pair.week_parity = data.week_parity.lower()
+        if data.subgroup is not None or "subgroup" in data.model_fields_set:
+            pair.subgroup = data.subgroup
+        if data.subject is not None:
+            pair.subject = data.subject.strip()
+        if data.subject_id is not None or "subject_id" in data.model_fields_set:
+            pair.subject_id = data.subject_id
+        if data.teacher is not None or "teacher" in data.model_fields_set:
+            pair.teacher = data.teacher
+        if data.teacher_title is not None or "teacher_title" in data.model_fields_set:
+            pair.teacher_title = data.teacher_title
+        if data.room is not None or "room" in data.model_fields_set:
+            pair.room = data.room
+        if data.building is not None or "building" in data.model_fields_set:
+            pair.building = data.building
+        if data.is_online is not None:
+            pair.is_online = data.is_online
+        if data.lesson_type is not None:
+            pair.lesson_type = data.lesson_type
+        if data.notes is not None:
+            pair.notes = data.notes
+
+        await self.session.commit()
+        return pair
+
+    async def delete_pair(self, pair: SchedulePair) -> None:
+        """Delete a single schedule pair."""
+        await self.session.delete(pair)
+        await self.session.commit()

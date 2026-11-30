@@ -1,5 +1,9 @@
 export type TelegramWebApp = {
   initData: string;
+  platform?: string;
+  initDataUnsafe?: {
+    start_param?: string;
+  };
   ready?: () => void;
   expand?: () => void;
 };

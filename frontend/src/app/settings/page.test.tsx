@@ -10,6 +10,7 @@ jest.mock("@/lib/api", () => ({
   api: {
     getMe: jest.fn(),
     leaveGroup: jest.fn(),
+    logout: jest.fn(),
   },
 }));
 
@@ -37,6 +38,7 @@ describe("SettingsPage - Group Settings", () => {
         display_name: "Иван Иванов",
       }),
     );
+    mockedApi.logout.mockResolvedValue();
   });
 
   afterEach(() => {
@@ -152,5 +154,17 @@ describe("SettingsPage - Group Settings", () => {
     expect(
       screen.getByRole("link", { name: "Создать группу" }),
     ).toHaveAttribute("href", "/admin");
+  });
+
+  it("calls api.logout when clicking on logout button", async () => {
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+
+    const logoutButton = await screen.findByRole("button", {
+      name: /Выйти из аккаунта/i,
+    });
+    await user.click(logoutButton);
+
+    expect(mockedApi.logout).toHaveBeenCalledTimes(1);
   });
 });

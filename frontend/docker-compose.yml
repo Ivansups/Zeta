@@ -5,6 +5,7 @@ services:
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_TELEGRAM_BOT_USERNAME: ${NEXT_PUBLIC_TELEGRAM_BOT_USERNAME:-zeta_auth_bot}
+        NEXT_PUBLIC_TELEGRAM_MINI_APP_NAME: ${NEXT_PUBLIC_TELEGRAM_MINI_APP_NAME:-}
     container_name: zeta-frontend
     restart: unless-stopped
     ports:
