@@ -231,8 +231,29 @@ class AuthService:
                 self.session.add(group)
                 await self.session.flush()
             target_group_id = group.id
+        elif target_group_id is not None:
+            group = await self.session.get(Group, target_group_id)
+            if group is None or group.deleted_at is not None:
+                raise ValueError("Группа этого приглашения больше не существует")
 
         if user.group_id is not None and user.group_id != target_group_id:
+            if invite.role == RoleEnum.HELPER.value and target_group_id is not None:
+                existing_stmt = select(GroupHelper).where(
+                    GroupHelper.group_id == target_group_id,
+                    GroupHelper.user_id == user.id,
+                )
+                existing = (
+                    await self.session.execute(existing_stmt)
+                ).scalar_one_or_none()
+                if not existing:
+                    self.session.add(
+                        GroupHelper(group_id=target_group_id, user_id=user.id)
+                    )
+                user.token_version += 1
+                invite.activations_count += 1
+                if invite.is_single_use:
+                    invite.is_revoked = True
+                return
             raise ValueError(
                 "Вы уже состоите в другой группе. Сначала покиньте текущую группу."
             )

@@ -6,7 +6,7 @@ from httpx import AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.auth.models import InviteToken, User
+from backend.auth.models import Group, InviteToken, User
 from backend.config import Settings
 from test_auth_api import make_widget_auth_data
 
@@ -289,3 +289,93 @@ async def test_invite_preview_rejects_revoked_link(
     )
 
     assert preview.status_code == 400
+
+
+async def test_invite_preview_rejects_soft_deleted_group(
+    client: AsyncClient, test_settings: Settings, db_session: AsyncSession
+) -> None:
+    elder_access, _ = await _create_elder(client, test_settings, 9504, "PREV-DEL")
+    created = await client.post(
+        "/auth/invites/student",
+        json={"subgroup_number": 1},
+        headers={"Authorization": f"Bearer {elder_access}"},
+    )
+    group = (
+        await db_session.execute(select(Group).where(Group.name == "PREV-DEL"))
+    ).scalar_one()
+    group.deleted_at = datetime.now(UTC)
+    await db_session.commit()
+
+    preview = await client.post(
+        "/auth/invites/preview", json={"token": created.json()["token"]}
+    )
+
+    assert preview.status_code == 400
+    assert "больше не существует" in preview.json()["detail"]
+
+
+async def test_invite_join_rejects_soft_deleted_group(
+    client: AsyncClient, test_settings: Settings, db_session: AsyncSession
+) -> None:
+    elder_access, _ = await _create_elder(client, test_settings, 9505, "JOIN-DEL")
+    created = await client.post(
+        "/auth/invites/student",
+        json={"subgroup_number": 1},
+        headers={"Authorization": f"Bearer {elder_access}"},
+    )
+    group = (
+        await db_session.execute(select(Group).where(Group.name == "JOIN-DEL"))
+    ).scalar_one()
+    group.deleted_at = datetime.now(UTC)
+    await db_session.commit()
+
+    student_login = await client.post(
+        "/auth/telegram/widget",
+        json=make_widget_auth_data(
+            telegram_id=9506, bot_token=test_settings.telegram_bot_token
+        ),
+    )
+    joined = await client.post(
+        "/auth/invites/join",
+        json={"token": created.json()["token"]},
+        headers={"Authorization": f"Bearer {student_login.json()['access_token']}"},
+    )
+
+    assert joined.status_code == 400
+    assert "больше не существует" in joined.json()["detail"]
+
+
+async def test_helper_invite_allows_user_from_different_group(
+    client: AsyncClient, test_settings: Settings
+) -> None:
+    elder1_access, _ = await _create_elder(client, test_settings, 9507, "GRP-A")
+    elder2_access, _ = await _create_elder(client, test_settings, 9508, "GRP-B")
+
+    student_invite = await client.post(
+        "/auth/invites/student",
+        json={"subgroup_number": 1},
+        headers={"Authorization": f"Bearer {elder1_access}"},
+    )
+    student_login = await client.post(
+        "/auth/telegram/widget",
+        json=make_widget_auth_data(
+            telegram_id=9509,
+            bot_token=test_settings.telegram_bot_token,
+            invite_token=student_invite.json()["token"],
+        ),
+    )
+    student_token = student_login.json()["access_token"]
+
+    helper_invite = await client.post(
+        "/auth/invites/role",
+        json={"role": "helper"},
+        headers={"Authorization": f"Bearer {elder2_access}"},
+    )
+
+    joined = await client.post(
+        "/auth/invites/join",
+        json={"token": helper_invite.json()["token"]},
+        headers={"Authorization": f"Bearer {student_token}"},
+    )
+
+    assert joined.status_code == 200
