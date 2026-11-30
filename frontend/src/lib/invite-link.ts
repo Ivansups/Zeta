@@ -5,7 +5,11 @@
  * path, so every link shown to or copied by a user must carry the origin.
  */
 export function toAbsoluteInviteUrl(link: string, origin: string): string {
-  return new URL(link, origin).toString();
+  try {
+    return new URL(link, origin).toString();
+  } catch {
+    return link;
+  }
 }
 
 /**
@@ -18,7 +22,7 @@ export function toBotInviteUrl(
   webInviteUrl: string,
   botUsername: string,
 ): string | null {
-  const username = botUsername.trim();
+  const username = botUsername.trim().replace(/^@/, "");
   const token = inviteTokenFromUrl(webInviteUrl);
   if (!username || !token) {
     return null;
@@ -35,8 +39,8 @@ export function toMiniAppInviteUrl(
   botUsername: string,
   miniAppName: string,
 ): string | null {
-  const username = botUsername.trim();
-  const appName = miniAppName.trim();
+  const username = botUsername.trim().replace(/^@/, "");
+  const appName = miniAppName.trim().replace(/^@/, "");
   const token = inviteTokenFromUrl(webInviteUrl);
   if (!username || !appName || !token) {
     return null;
@@ -44,12 +48,23 @@ export function toMiniAppInviteUrl(
   return `https://t.me/${username}/${appName}?startapp=invite_${encodeURIComponent(token)}`;
 }
 
-function inviteTokenFromUrl(webInviteUrl: string): string | null {
+export function inviteTokenFromUrl(webInviteUrl: string): string | null {
+  if (!webInviteUrl || typeof webInviteUrl !== "string") {
+    return null;
+  }
   let url: URL;
   try {
-    url = new URL(webInviteUrl);
+    url = new URL(webInviteUrl, "https://zeta.local");
   } catch {
     return null;
   }
-  return url.pathname.split("/").filter(Boolean).pop() ?? null;
+  const match = url.pathname.match(/\/invite\/([^/?#]+)/);
+  if (!match || !match[1]) {
+    return null;
+  }
+  try {
+    return decodeURIComponent(match[1]).trim() || null;
+  } catch {
+    return match[1].trim() || null;
+  }
 }

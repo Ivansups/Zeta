@@ -30,19 +30,50 @@ type TelegramWebAppAuthResponse = {
 
 const SWIPE_THRESHOLD_PX = 48;
 
-function readInviteToken(): string | null {
+function cleanToken(token: string | null | undefined): string | null {
+  if (!token) return null;
+  const trimmed = token.trim();
+  const withoutPrefix = trimmed.startsWith("invite_")
+    ? trimmed.slice("invite_".length)
+    : trimmed;
+  try {
+    return decodeURIComponent(withoutPrefix).trim() || null;
+  } catch {
+    return withoutPrefix.trim() || null;
+  }
+}
+
+export function readInviteToken(): string | null {
   if (typeof window !== "undefined") {
-    const fromQuery = new URLSearchParams(window.location.search).get("invite");
-    if (fromQuery) {
-      return fromQuery;
+    const searchParams = new URLSearchParams(window.location.search);
+    const fromSearch =
+      searchParams.get("tgWebAppStartParam") ??
+      searchParams.get("invite") ??
+      searchParams.get("token");
+    if (fromSearch) {
+      const cleaned = cleanToken(fromSearch);
+      if (cleaned) return cleaned;
+    }
+
+    if (window.location.hash) {
+      const hashStr = window.location.hash.replace(/^#/, "");
+      const queryPart = hashStr.includes("?")
+        ? hashStr.slice(hashStr.indexOf("?") + 1)
+        : hashStr;
+      const hashParams = new URLSearchParams(queryPart);
+      const fromHash =
+        hashParams.get("tgWebAppStartParam") ??
+        hashParams.get("invite") ??
+        hashParams.get("token");
+      if (fromHash) {
+        const cleaned = cleanToken(fromHash);
+        if (cleaned) return cleaned;
+      }
     }
   }
 
   const startParam = getTelegramWebApp()?.initDataUnsafe?.start_param;
-  if (startParam?.startsWith("invite_")) {
-    return startParam.slice("invite_".length);
-  }
-  return null;
+  return cleanToken(startParam);
 }
 
 function isoDate(date: Date): string {
@@ -156,6 +187,14 @@ export function TelegramMiniApp(): React.JSX.Element {
     [],
   );
 
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   const authenticate = useCallback(
     async (rawInitData: string): Promise<void> => {
       setStatus("authenticating");
@@ -163,7 +202,7 @@ export function TelegramMiniApp(): React.JSX.Element {
 
       try {
         const inviteToken = readInviteToken();
-        const response = await fetch("/api/auth/telegram/webapp", {
+        let response = await fetch("/api/auth/telegram/webapp", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -171,6 +210,23 @@ export function TelegramMiniApp(): React.JSX.Element {
             ...(inviteToken ? { invite_token: inviteToken } : {}),
           }),
         });
+
+        if (!isMountedRef.current) return;
+
+        let inviteFailedMessage: string | null = null;
+        if (!response.ok && inviteToken) {
+          const errorData = (await response.json().catch(() => ({}))) as {
+            detail?: string;
+          };
+          inviteFailedMessage = errorData.detail || "Не удалось применить приглашение";
+
+          response = await fetch("/api/auth/telegram/webapp", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ init_data: rawInitData }),
+          });
+          if (!isMountedRef.current) return;
+        }
 
         if (!response.ok) {
           const errorData = (await response.json().catch(() => ({}))) as {
@@ -182,11 +238,15 @@ export function TelegramMiniApp(): React.JSX.Element {
         }
 
         const data = (await response.json()) as TelegramWebAppAuthResponse;
+        if (!isMountedRef.current) return;
         setUserName(data.user?.display_name || "Студент");
         setStatus("ready");
 
-        if (inviteToken) {
+        if (inviteFailedMessage) {
+          setInviteNotice(`Приглашение не применено: ${inviteFailedMessage}`);
+        } else if (inviteToken) {
           const me = await api.getMe().catch(() => null);
+          if (!isMountedRef.current) return;
           const groupName = me?.group_name;
           const subgroup = me?.subgroup_number ?? data.user?.subgroup_number;
           setInviteNotice(
@@ -198,6 +258,7 @@ export function TelegramMiniApp(): React.JSX.Element {
 
         await loadLessons(data.user?.group_id, data.user?.subgroup_number);
       } catch (error: unknown) {
+        if (!isMountedRef.current) return;
         setErrorMessage(
           error instanceof Error ? error.message : "Ошибка авторизации через Telegram",
         );
@@ -353,9 +414,29 @@ export function TelegramMiniApp(): React.JSX.Element {
             color: "var(--accent-green, #047857)",
             fontSize: "14px",
             fontWeight: 500,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "8px",
           }}
         >
-          {inviteNotice}
+          <span>{inviteNotice}</span>
+          <button
+            type="button"
+            onClick={() => setInviteNotice("")}
+            aria-label="Закрыть уведомление"
+            style={{
+              background: "none",
+              border: "none",
+              cursor: "pointer",
+              color: "inherit",
+              padding: "2px 6px",
+              fontSize: "16px",
+              lineHeight: 1,
+            }}
+          >
+            ✕
+          </button>
         </div>
       ) : null}
 

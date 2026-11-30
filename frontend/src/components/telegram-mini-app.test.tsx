@@ -258,4 +258,48 @@ describe("TelegramMiniApp", () => {
       screen.getByRole("button", { name: "Повторить" }),
     ).toBeInTheDocument();
   });
+
+  it("reads invite token from tgWebAppStartParam query parameter", async () => {
+    installTelegramWebApp();
+    const fetchMock = mockAuthFetch();
+    window.history.replaceState({}, "", "/tg-app?tgWebAppStartParam=invite_startparam_tok");
+
+    render(<TelegramMiniApp />);
+
+    expect(await screen.findByRole("heading", { name: "Расписание" })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/auth/telegram/webapp",
+      expect.objectContaining({
+        body: JSON.stringify({
+          init_data: "query_id=AAH&user=%7B%7D&hash=deadbeef",
+          invite_token: "startparam_tok",
+        }),
+      }),
+    );
+  });
+
+  it("retries auth without invite_token when invite is invalid, keeping the app usable", async () => {
+    installTelegramWebApp();
+    window.history.replaceState({}, "", "/tg-app?invite=expired_tok");
+    const fetchMock = jest.fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        json: async () => ({ detail: "Срок действия ссылки истёк" }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => AUTH_RESPONSE,
+      } as Response);
+    global.fetch = fetchMock;
+
+    render(<TelegramMiniApp />);
+
+    expect(await screen.findByRole("heading", { name: "Расписание" })).toBeInTheDocument();
+    expect(await screen.findByText(/Приглашение не применено/i)).toBeInTheDocument();
+
+    // Close button dismisses notice
+    const closeBtn = screen.getByRole("button", { name: "Закрыть уведомление" });
+    fireEvent.click(closeBtn);
+    expect(screen.queryByText(/Приглашение не применено/i)).not.toBeInTheDocument();
+  });
 });

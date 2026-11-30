@@ -46,3 +46,30 @@ describe("toMiniAppInviteUrl", () => {
   });
 });
 
+
+describe("invite-link hardening", () => {
+  it("strips leading @ from bot username and mini app name", () => {
+    expect(
+      toBotInviteUrl("https://zeta.example/invite/abc", "@zeta_bot"),
+    ).toBe("https://t.me/zeta_bot?start=invite_abc");
+
+    expect(
+      toMiniAppInviteUrl("https://zeta.example/invite/abc", "@zeta_bot", "@my_app"),
+    ).toBe("https://t.me/zeta_bot/my_app?startapp=invite_abc");
+  });
+
+  it("handles relative invite paths", () => {
+    expect(toBotInviteUrl("/invite/abc123", "zeta_bot")).toBe(
+      "https://t.me/zeta_bot?start=invite_abc123",
+    );
+  });
+
+  it("returns null for paths ending at /invite or /invite/ without token", () => {
+    expect(toBotInviteUrl("https://zeta.example/invite", "zeta_bot")).toBeNull();
+    expect(toBotInviteUrl("https://zeta.example/invite/", "zeta_bot")).toBeNull();
+  });
+
+  it("falls back gracefully in toAbsoluteInviteUrl on invalid origin", () => {
+    expect(toAbsoluteInviteUrl("/invite/abc", "")).toBe("/invite/abc");
+  });
+});
