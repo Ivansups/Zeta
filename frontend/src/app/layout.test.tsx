@@ -2,9 +2,9 @@ import { render } from "@testing-library/react";
 
 import RootLayout from "./layout";
 
-// `next/script` with `beforeInteractive` is injected into the document head by
-// the framework, so it never lands in the rendered tree. Stub it to assert the
-// wiring: which script and which strategy the layout asks for.
+// `next/script` renders nothing in jsdom: Next collects `beforeInteractive`
+// scripts into `self.__next_s` and app-bootstrap adds them to the head before
+// hydration. Stub it to assert the wiring: which script and which strategy.
 jest.mock("next/script", () => ({
   __esModule: true,
   default: ({ src, strategy }: { src: string; strategy?: string }) => (
@@ -13,7 +13,7 @@ jest.mock("next/script", () => ({
 }));
 
 describe("RootLayout", () => {
-  it("loads the Telegram Mini App SDK before hydration", () => {
+  it("requests the Telegram Mini App SDK as a beforeInteractive script", () => {
     render(
       <RootLayout>
         <div />
