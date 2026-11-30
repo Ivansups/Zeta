@@ -198,7 +198,9 @@ export function TelegramMiniApp(): React.JSX.Element {
 
       const webApp = getTelegramWebApp();
 
-      if (!webApp) {
+      // The SDK is loaded on every route and reports `platform: "unknown"`
+      // when the page was not opened from Telegram.
+      if (!webApp || webApp.platform === "unknown") {
         setErrorMessage(
           "Откройте Zeta внутри Telegram — Mini App авторизуется автоматически.",
         );

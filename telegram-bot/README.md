@@ -55,6 +55,35 @@
 
 > Контракты `POST /auth/telegram/bot`, `POST /homework/parse-from-text`, `POST /homework/confirm-draft` и `POST /llm/ask` реализованы в `backend` (FastAPI). В тестах клиента бота используются моки httpx.
 
+## Mini App
+
+Кнопка «Открыть Zeta» в `/start` открывает Mini App по адресу `{WEB_APP_URL}/tg-app`,
+если `WEB_APP_URL` — публичный `https`-origin. Для `http://` (локальная разработка)
+кнопка остаётся обычной ссылкой: Telegram не открывает Mini App по `http`.
+
+Что нужно настроить вне репозитория:
+
+1. `WEB_APP_URL` — публичный `https`-origin фронтенда без пути, например
+   `https://zeta.example.com`. Домен должен отдаваться с валидным TLS-сертификатом.
+2. BotFather: `/setmenubutton` → URL `https://<домен>/tg-app`; при желании
+   `/newapp` — отдельная ссылка `t.me/<bot>/<app>` и вкладка Apps в профиле бота.
+   Whitelist домена (`/setdomain`) для Mini App не нужен, но он нужен Login
+   Widget на `/login` и инвайт-страницам — не удаляйте его.
+3. `TELEGRAM_BOT_TOKEN` в `backend` — токен **того же** бота: `initData`
+   подписывается его токеном, иначе `POST /auth/telegram/webapp` вернёт 400.
+4. `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME` во `frontend` — username этого бота
+   (используется виджетом входа на `/login`).
+
+Страница Mini App — `frontend/src/app/tg-app`; SDK `telegram-web-app.js`
+подключается в корневом layout со стратегией `beforeInteractive`, поэтому
+`window.Telegram.WebApp` уже доступен к моменту гидрации. Авторизация идёт через
+`POST /api/auth/telegram/webapp` (прокси на бэкенд), бэкенд проверяет подпись
+`initData`.
+
+Локально Mini App по `http://localhost` не открывается: поднимите туннель
+(`cloudflared tunnel --url http://localhost:3000`) и укажите его `https`-адрес
+в `WEB_APP_URL`.
+
 ## Тестирование и линтинг
 
 Согласно `AGENTS.md`, перед коммитом все проверки должны быть чистыми:
