@@ -88,6 +88,7 @@ def _validate_existing_demo_user(
             f"subgroup_number={account.subgroup!r}); refusing to reuse it"
         )
 
+
 def _pair_matches_demo(pair: SchedulePair, demo_pair: DemoPair) -> bool:
     """Check whether an existing schedule pair carries the demo slot content."""
     return (

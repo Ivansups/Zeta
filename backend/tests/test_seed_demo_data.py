@@ -236,7 +236,6 @@ async def test_demo_seed_rejects_existing_demo_user_with_wrong_profile(
     assert set(await _get_demo_user_ids(db_session)) == {existing.id}
 
 
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("username", "display_name"),
@@ -268,8 +267,6 @@ async def test_demo_seed_rejects_existing_demo_user_with_wrong_identity(
     assert existing.username == username
     assert existing.display_name == display_name
     assert await _get_demo_group(db_session) is None
-
-
 
 
 @pytest.mark.asyncio
