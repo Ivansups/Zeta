@@ -24,7 +24,8 @@ pnpm theme:check   # проверить рассинхрон (запускает
 | Переменная / ARG | По умолчанию | Описание |
 |---|---|---|
 | `API_URL` | `http://localhost:8000` | Базовый URL бэкенда для Route Handler прокси (`src/app/api/...`) |
-| `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME` | *пусто* | Имя Telegram-бота для виджета авторизации (Next.js build ARG / ENV) |
+| `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME` | *пусто* | Имя Telegram-бота: виджет авторизации и deep-link инвайтов (Next.js build ARG / ENV) |
+| `NEXT_PUBLIC_TELEGRAM_MINI_APP_NAME` | *пусто* | Короткое имя Mini App из BotFather; включает ссылку `t.me/<bot>/<app>?startapp=…` в карточке инвайта |
 | `NEXT_PUBLIC_ENABLE_DEV_LOGIN` | `false` | Включение тестового входа в dev-режиме (Next.js build ARG / ENV) |
 | `PORT` | `3000` | Порт HTTP-сервера |
 | `HOSTNAME` | `0.0.0.0` | Хост HTTP-сервера |
@@ -55,6 +56,6 @@ Mini App остаётся отдельным роутом этого Next.js-п�
 
 ## Роут `/tg-app`
 
-`src/app/tg-app/page.tsx` — точка входа Mini App. Telegram-клиент сам внедряет `Telegram.WebApp`, поэтому компонент `TelegramMiniApp` при монтировании берёт `initData`, вызывает `ready()`/`expand()` и отправляет `POST /api/auth/telegram/webapp` с телом `{"init_data": "..."}`. Ответ backend (`user.display_name`) показывается в шапке, а access/refresh-токены остаются в httpOnly cookie, которые выставляет backend через proxy. Отдельного логина и хранения токенов на клиенте нет.
+`src/app/tg-app/page.tsx` — точка входа Mini App. SDK `telegram-web-app.js` подключается в корневом layout (`src/app/layout.tsx`, `strategy="beforeInteractive"`), поэтому `window.Telegram.WebApp` определён к моменту гидрации. Компонент `TelegramMiniApp` при монтировании берёт `initData`, вызывает `ready()`/`expand()` и отправляет `POST /api/auth/telegram/webapp` с телом `{"init_data": "..."}`. Ответ backend (`user.display_name`) показывается в шапке, а access/refresh-токены остаются в httpOnly cookie, которые выставляет backend через proxy. Отдельного логина и хранения токенов на клиенте нет.
 
-Вне Telegram (обычный браузер) роут показывает подсказку открыть приложение через бота: `initData` там отсутствует, авторизация невозможна. Дни недели переключаются кнопками и горизонтальным свайпом по карточке дня; расписание на текущем этапе берётся из `src/lib/mock-data.ts`, пока клиент не подключён к реальным эндпоинтам расписания.
+Вне Telegram (обычный браузер) SDK сообщает `platform: "unknown"`, и роут показывает подсказку открыть приложение через бота: `initData` там отсутствует, авторизация невозможна. Дни недели переключаются кнопками и горизонтальным свайпом по карточке дня; расписание и ДЗ загружаются через `/api/schedule/week` и `/api/homework`.

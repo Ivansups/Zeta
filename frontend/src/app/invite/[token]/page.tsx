@@ -31,7 +31,8 @@ function roleLabel(role: string): string {
 export default function InvitePage(): React.JSX.Element {
   const params = useParams();
   const router = useRouter();
-  const token = typeof params?.token === "string" ? params.token : "";
+  const rawToken = typeof params?.token === "string" ? params.token : "";
+  const token = rawToken.replace(/^invite_/, "").trim();
 
   const [status, setStatus] = useState<Status>("loading");
   const [preview, setPreview] = useState<ApiInvitePreview | null>(null);
@@ -52,8 +53,8 @@ export default function InvitePage(): React.JSX.Element {
 
       try {
         const [invitePreview, currentUser] = await Promise.all([
-          api.getInvitePreview(token),
-          api.getMeQuiet(),
+          api.previewInvite(token),
+          api.getMe(),
         ]);
         if (cancelled) {
           return;
@@ -92,6 +93,7 @@ export default function InvitePage(): React.JSX.Element {
   }, [status, router]);
 
   async function handleJoin(): Promise<void> {
+    if (status !== "confirm" || !token) return;
     setJoinError("");
     setStatus("joining");
     try {
@@ -113,8 +115,11 @@ export default function InvitePage(): React.JSX.Element {
     me?.group_id && preview?.group_id && me.group_id === preview.group_id,
   );
   const inAnotherGroup = Boolean(
-    me?.group_id && preview?.group_id && me.group_id !== preview.group_id,
+    me?.group_id && preview?.group_id && me.group_id !== preview.group_id &&
+      preview.role !== "helper",
   );
+
+  const isOwnGroupElder = alreadyMember && me?.role === "elder" && preview?.role === "student";
 
   return (
     <main className="login-page">
@@ -129,14 +134,6 @@ export default function InvitePage(): React.JSX.Element {
             <LoaderCircle className="spin" size={32} />
             <h2>Проверяем приглашение...</h2>
             <p className="login-copy">Загружаем данные учебной группы.</p>
-          </div>
-        ) : null}
-
-        {status === "joining" ? (
-          <div className="authenticating-status">
-            <LoaderCircle className="spin" size={32} />
-            <h2>Вступаем в группу...</h2>
-            <p className="login-copy">Применяем настройки учебной группы.</p>
           </div>
         ) : null}
 
@@ -171,7 +168,7 @@ export default function InvitePage(): React.JSX.Element {
           </div>
         ) : null}
 
-        {status === "confirm" && preview ? (
+        {(status === "confirm" || status === "joining") && preview ? (
           <div className="invite-card">
             <div className="invite-card-heading">
               <span className="invite-card-icon" aria-hidden="true">
@@ -179,7 +176,7 @@ export default function InvitePage(): React.JSX.Element {
               </span>
               <div>
                 <p className="eyebrow">Вас приглашают в группу</p>
-                <h1>{preview.group_name}</h1>
+                <h1>{preview.group_name ?? "Учебная группа"}</h1>
               </div>
             </div>
 
@@ -202,6 +199,12 @@ export default function InvitePage(): React.JSX.Element {
               </div>
             </dl>
 
+            <p className="login-copy">
+              Ссылка действует до {new Intl.DateTimeFormat("ru-RU", {
+                day: "numeric", month: "long", year: "numeric",
+              }).format(new Date(preview.expires_at))}
+            </p>
+
             {joinError ? (
               <div className="login-error-banner" role="alert">
                 <AlertCircle size={18} />
@@ -222,6 +225,15 @@ export default function InvitePage(): React.JSX.Element {
                   <ArrowRight size={18} />
                 </Link>
               </>
+            ) : isOwnGroupElder ? (
+              <>
+                <p className="invite-notice" role="status">
+                  Вы уже староста этой группы. Это ваша ссылка для студентов.
+                </p>
+                <Link className="button button-primary" href="/">
+                  В панель управления
+                </Link>
+              </>
             ) : alreadyMember ? (
               <div className="invite-notice" role="status">
                 <CheckCircle2 size={18} />
@@ -239,6 +251,8 @@ export default function InvitePage(): React.JSX.Element {
               <button
                 className="button button-primary invite-join-button"
                 type="button"
+                disabled={status === "joining"}
+                aria-busy={status === "joining"}
                 onClick={() => void handleJoin()}
               >
                 Присоединиться к группе

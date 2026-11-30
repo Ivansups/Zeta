@@ -89,7 +89,17 @@ export function ThemeSettings(): React.JSX.Element {
         </div>
       </section>
 
-      <button className="settings-row danger-row" type="button">
+      <button
+        className="settings-row danger-row"
+        type="button"
+        onClick={async () => {
+          await api.logout();
+          if (typeof window !== "undefined") {
+            // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+            window.location.href = "/login";
+          }
+        }}
+      >
         <span className="settings-icon"><LogOut size={18} strokeWidth={1.75} /></span>
         <span><strong>Выйти из аккаунта</strong><small>Потребуется повторный вход через Telegram</small></span>
         <ChevronRight size={18} />

@@ -80,6 +80,8 @@ def get_auth_service(
         jwt_algorithm=settings.jwt_algorithm,
         access_token_expire_minutes=settings.access_token_expire_minutes,
         refresh_token_expire_days=settings.refresh_token_expire_days,
+        invite_ttl_days=settings.invite_ttl_days,
+        admin_telegram_ids=settings.admin_telegram_ids,
     )
 
 

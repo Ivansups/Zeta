@@ -544,6 +544,53 @@ async def test_dev_login_rejected_in_production(
     assert resp.status_code == 403
 
 
+async def test_dev_login_accepts_custom_telegram_id_for_test_users(
+    client: AsyncClient, test_settings: Settings
+) -> None:
+    """E2E needs a second identity to accept an invite from another account."""
+    test_settings.dev_login_enabled = True
+    test_settings.dev_login_telegram_id = 8402
+
+    resp = await client.post("/auth/dev-login", json={"telegram_id": 8500})
+
+    assert resp.status_code == 200
+    user = resp.json()["user"]
+    assert user["telegram_id"] == 8500
+    assert user["display_name"] == "Тестовый пользователь 8500"
+
+
+async def test_dev_login_custom_telegram_id_disabled_with_dev_login(
+    client: AsyncClient, test_settings: Settings
+) -> None:
+    test_settings.dev_login_enabled = False
+
+    resp = await client.post("/auth/dev-login", json={"telegram_id": 8501})
+
+    assert resp.status_code == 403
+
+
+async def test_dev_login_rejects_admin_telegram_id(
+    client: AsyncClient, test_settings: Settings
+) -> None:
+    test_settings.dev_login_enabled = True
+    test_settings.admin_telegram_ids = "8999"
+
+    resp = await client.post("/auth/dev-login", json={"telegram_id": 8999})
+
+    assert resp.status_code == 403
+    assert "admin" in resp.json()["detail"].lower()
+
+
+async def test_dev_login_rejects_out_of_range_telegram_id(
+    client: AsyncClient, test_settings: Settings
+) -> None:
+    test_settings.dev_login_enabled = True
+
+    resp = await client.post("/auth/dev-login", json={"telegram_id": 2**63})
+
+    assert resp.status_code == 422
+
+
 async def test_login_sets_refresh_cookie_for_the_api_proxy(
     client: AsyncClient, test_settings: Settings
 ) -> None:
@@ -619,7 +666,7 @@ async def test_join_group_by_invite_and_uuid_token(
     assert role_resp.status_code == 200
     assert role_resp.json()["role"] == "helper"
 
-    # 5. Another user joins using the invite UUID (from list_invites)
+    # 5. The invite UUID is a database identifier, never a usable token
     user3_data = make_widget_auth_data(
         telegram_id=9003, bot_token=test_settings.telegram_bot_token
     )
@@ -631,9 +678,7 @@ async def test_join_group_by_invite_and_uuid_token(
         json={"token": invite_id},
         headers={"Authorization": f"Bearer {user3_access}"},
     )
-    assert join_uuid_resp.status_code == 200
-    assert join_uuid_resp.json()["group_name"] == "SE-101"
-    assert join_uuid_resp.json()["subgroup_number"] == 2
+    assert join_uuid_resp.status_code == 400
 
 
 async def test_invite_preview_shows_group_details(
@@ -649,7 +694,7 @@ async def test_invite_preview_shows_group_details(
     )
     raw_token = invite.json()["token"]
 
-    preview = await client.get(f"/auth/invites/{raw_token}")
+    preview = await client.post("/auth/invites/preview", json={"token": raw_token})
 
     assert preview.status_code == 200
     data = preview.json()
@@ -676,9 +721,9 @@ async def test_invite_preview_rejects_revoked_link(
         headers={"Authorization": f"Bearer {elder_access}"},
     )
 
-    preview = await client.get(f"/auth/invites/{raw_token}")
+    preview = await client.post("/auth/invites/preview", json={"token": raw_token})
 
-    assert preview.status_code == 404
+    assert preview.status_code == 400
     assert "отозвана" in preview.json()["detail"]
 
 

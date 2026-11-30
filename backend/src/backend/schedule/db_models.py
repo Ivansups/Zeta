@@ -5,15 +5,16 @@ import uuid
 from datetime import UTC, datetime
 
 from sqlalchemy import (
+    JSON,
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Integer,
     String,
-    Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.db.base import Base
@@ -72,7 +73,12 @@ class SchedulePair(Base):
     lesson_type: Mapped[str] = mapped_column(
         String(32), default=LessonTypeEnum.OTHER.value, nullable=False
     )
-    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    notes: Mapped[list[str]] = mapped_column(
+        JSON().with_variant(JSONB, "postgresql"),
+        default=list,
+        server_default="[]",
+        nullable=False,
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False
@@ -92,7 +98,36 @@ class SchedulePair(Base):
             "pair_number",
             "week_parity",
             "subgroup",
-            "subject",
             name="uq_schedule_pair_slot",
+            postgresql_nulls_not_distinct=True,
+        ),
+        CheckConstraint(
+            "subgroup IS NULL OR subgroup IN (1, 2)",
+            name="subgroup",
+        ),
+        CheckConstraint(
+            "day_of_week IN ('Понедельник', 'Вторник', 'Среда', 'Четверг', "
+            "'Пятница', 'Суббота', 'Воскресенье')",
+            name="day_of_week",
+        ),
+        CheckConstraint(
+            "start_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'",
+            name="start_time",
+        ),
+        CheckConstraint(
+            "end_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'",
+            name="end_time",
+        ),
+        CheckConstraint(
+            "start_time < end_time",
+            name="schedule_pairs_time_order",
+        ),
+        CheckConstraint(
+            "week_parity IN ('both', 'numerator', 'denominator')",
+            name="week_parity",
+        ),
+        CheckConstraint(
+            "lesson_type IN ('lecture', 'practice', 'lab', 'seminar', 'other')",
+            name="lesson_type",
         ),
     )

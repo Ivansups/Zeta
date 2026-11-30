@@ -12,7 +12,11 @@ from backend.schedule.models import (
     LessonCellData,
     ParsedLesson,
     ScheduleParseResult,
+    UnresolvedCell,
     WeekParity,
+    WorkbookGroupInfo,
+    WorkbookInspection,
+    WorkbookSheetInfo,
 )
 
 TIME_REGEX = re.compile(r"(\d{1,2}:\d{2})\s*[-—–]\s*(\d{1,2}:\d{2})")
@@ -29,6 +33,11 @@ def normalize_time(t_str: str) -> str:
     if len(parts) == 2:
         return f"{int(parts[0]):02d}:{parts[1]}"
     return t_str.strip()
+
+
+def normalize_group_name(name: str) -> str:
+    """Collapse the stray whitespace present in real timetable headers."""
+    return " ".join(name.split())
 
 
 class ScheduleExcelParser:
@@ -54,38 +63,19 @@ class ScheduleExcelParser:
             return ws.cell(row=min_r, column=min_c).value
         return ws.cell(row=row, column=col).value
 
-    async def parse_workbook(self, wb: Workbook) -> ScheduleParseResult:
-        """Parse all schedule sheets in workbook."""
-        schedule_sheets = [
-            name for name in wb.sheetnames if "расписание" in name.lower()
-        ]
-        if not schedule_sheets:
+    def _schedule_sheet_names(self, wb: Workbook) -> list[str]:
+        """Return names of sheets that look like timetables."""
+        names = [name for name in wb.sheetnames if "расписание" in name.lower()]
+        if not names:
             raise ScheduleStructureError(
                 "No schedule sheets found: expected a sheet named 'Расписание …'"
             )
+        return names
 
-        result = ScheduleParseResult()
-        for sheet_name in schedule_sheets:
-            sheet_result = await self.parse_worksheet(wb[sheet_name])
-            result.lessons.extend(sheet_result.lessons)
-            result.total_cells_processed += sheet_result.total_cells_processed
-            result.regex_parsed_count += sheet_result.regex_parsed_count
-            result.llm_parsed_count += sheet_result.llm_parsed_count
-            result.unresolved_count += sheet_result.unresolved_count
-        return result
-
-    async def parse_worksheet(self, ws: Worksheet) -> ScheduleParseResult:
-        """Parse a single worksheet grid."""
-        result = ScheduleParseResult()
-        max_col = ws.max_column
-        max_row = ws.max_row
-
-        if max_row < 5 or max_col < 3:
-            return result
-
-        # 1. Parse header columns (Course, Group, Direction, Profile)
+    def _read_column_meta(self, ws: Worksheet) -> dict[int, dict[str, Any]]:
+        """Read per-column course, group, direction and program headers."""
         column_meta: dict[int, dict[str, Any]] = {}
-        for c in range(3, max_col + 1):
+        for c in range(3, ws.max_column + 1):
             course_val = str(self._get_cell_value(ws, 1, c) or "")
             group_val = str(self._get_cell_value(ws, 2, c) or "")
             direction_val = str(self._get_cell_value(ws, 3, c) or "")
@@ -94,15 +84,109 @@ class ScheduleExcelParser:
             course_match = COURSE_REGEX.search(course_val)
             course_num = int(course_match.group(1)) if course_match else 1
 
-            if group_val.strip():
+            group_name = normalize_group_name(group_val)
+            if group_name:
                 column_meta[c] = {
                     "course": course_num,
-                    "group": group_val.strip(),
+                    "group": group_name,
                     "direction": direction_val.strip(),
                     "program": program_val.strip() or None,
                 }
+        return column_meta
 
-        # 2. Walk rows
+    def inspect_workbook(self, wb: Workbook) -> WorkbookInspection:
+        """Describe schedule sheets and their group columns without parsing rows."""
+        sheets: list[WorkbookSheetInfo] = []
+        for sheet_name in self._schedule_sheet_names(wb):
+            column_meta = self._read_column_meta(wb[sheet_name])
+            seen: set[tuple[int, str]] = set()
+            groups: list[WorkbookGroupInfo] = []
+            for c in sorted(column_meta):
+                meta = column_meta[c]
+                key = (meta["course"], meta["group"])
+                if key in seen:
+                    continue
+                seen.add(key)
+                groups.append(WorkbookGroupInfo(course=key[0], name=key[1]))
+            sheets.append(WorkbookSheetInfo(name=sheet_name, groups=groups))
+        return WorkbookInspection(sheets=sheets)
+
+    def _filter_column_meta(
+        self,
+        column_meta: dict[int, dict[str, Any]],
+        sheet_name: str,
+        course: int | None,
+        group_name: str | None,
+    ) -> dict[int, dict[str, Any]]:
+        """Keep only the columns of the requested sheet course and group."""
+        filtered = column_meta
+        if course is not None:
+            filtered = {
+                c: meta for c, meta in filtered.items() if meta["course"] == course
+            }
+        if group_name is not None:
+            wanted = normalize_group_name(group_name)
+            filtered = {
+                c: meta for c, meta in filtered.items() if meta["group"] == wanted
+            }
+        if (course is not None or group_name is not None) and not filtered:
+            target = group_name or f"курс {course}"
+            raise ScheduleStructureError(
+                f"Группа '{target}' не найдена на листе '{sheet_name}'"
+            )
+        return filtered
+
+    async def parse_workbook(
+        self,
+        wb: Workbook,
+        *,
+        sheet_name: str | None = None,
+        course: int | None = None,
+        group_name: str | None = None,
+    ) -> ScheduleParseResult:
+        """Parse schedule sheets, optionally limited to one course and group."""
+        schedule_sheets = self._schedule_sheet_names(wb)
+        if sheet_name is not None:
+            if sheet_name not in schedule_sheets:
+                raise ScheduleStructureError(
+                    f"Sheet '{sheet_name}' is not a schedule sheet"
+                )
+            schedule_sheets = [sheet_name]
+
+        result = ScheduleParseResult()
+        for current_sheet in schedule_sheets:
+            sheet_result = await self.parse_worksheet(
+                wb[current_sheet],
+                course=course,
+                group_name=group_name,
+            )
+            result.lessons.extend(sheet_result.lessons)
+            result.unresolved_cells.extend(sheet_result.unresolved_cells)
+            result.total_cells_processed += sheet_result.total_cells_processed
+            result.regex_parsed_count += sheet_result.regex_parsed_count
+            result.llm_parsed_count += sheet_result.llm_parsed_count
+            result.unresolved_count += sheet_result.unresolved_count
+        return result
+
+    async def parse_worksheet(
+        self,
+        ws: Worksheet,
+        *,
+        course: int | None = None,
+        group_name: str | None = None,
+    ) -> ScheduleParseResult:
+        """Parse a single worksheet grid, optionally scoped to one group."""
+        result = ScheduleParseResult()
+        max_col = ws.max_column
+        max_row = ws.max_row
+
+        column_meta = self._filter_column_meta(
+            self._read_column_meta(ws), str(ws.title), course, group_name
+        )
+
+        if max_row < 5 or max_col < 3:
+            return result
+
         current_day: str = ""
         current_pair_num: int = 1
         current_time_start: str = "08:00"
@@ -167,6 +251,21 @@ class ScheduleExcelParser:
                     result.unresolved_count += 1
 
                 if not cell_data:
+                    for target_col in range(min_c, max_c + 1):
+                        if target_col in column_meta:
+                            meta = column_meta[target_col]
+                            result.unresolved_cells.append(
+                                UnresolvedCell(
+                                    raw_text=cell_text,
+                                    course=meta["course"],
+                                    group=meta["group"],
+                                    day_of_week=current_day,
+                                    pair_number=current_pair_num,
+                                    start_time=current_time_start,
+                                    end_time=current_time_end,
+                                    week_parity=parity,
+                                )
+                            )
                     continue
 
                 for target_col in range(min_c, max_c + 1):

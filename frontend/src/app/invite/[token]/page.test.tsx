@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useParams, useRouter } from "next/navigation";
 
-import { api, type ApiInvitePreview } from "@/lib/api";
+import { api, type ApiInvitePreview, type ApiUser } from "@/lib/api";
 import { apiUser } from "@/lib/test-fixtures";
 
 import InvitePage from "./page";
@@ -14,8 +14,8 @@ jest.mock("next/navigation", () => ({
 
 jest.mock("@/lib/api", () => ({
   api: {
-    getMeQuiet: jest.fn(),
-    getInvitePreview: jest.fn(),
+    getMe: jest.fn(),
+    previewInvite: jest.fn(),
     joinGroup: jest.fn(),
   },
 }));
@@ -31,6 +31,7 @@ function preview(overrides: Partial<ApiInvitePreview> = {}): ApiInvitePreview {
     subgroup_number: 2,
     role: "student",
     elder_name: "Иван Иванов",
+    expires_at: "2026-12-05T10:00:00Z",
     ...overrides,
   };
 }
@@ -42,8 +43,8 @@ describe("InvitePage", () => {
   beforeEach(() => {
     mockedParams.mockReturnValue({ token: "test-token-123" });
     mockedRouter.mockReturnValue({ push, replace });
-    mockedApi.getInvitePreview.mockResolvedValue(preview());
-    mockedApi.getMeQuiet.mockResolvedValue(apiUser({ id: "user-1", group_id: null }));
+    mockedApi.previewInvite.mockResolvedValue(preview());
+    mockedApi.getMe.mockResolvedValue(apiUser({ id: "user-1", group_id: null }));
     push.mockClear();
     replace.mockClear();
     jest.clearAllMocks();
@@ -63,7 +64,7 @@ describe("InvitePage", () => {
   });
 
   it("offers login for an unauthenticated visitor instead of joining", async () => {
-    mockedApi.getMeQuiet.mockResolvedValue(null);
+    mockedApi.getMe.mockResolvedValue(null);
 
     render(<InvitePage />);
 
@@ -99,7 +100,7 @@ describe("InvitePage", () => {
   });
 
   it("reports that the user already belongs to this group", async () => {
-    mockedApi.getMeQuiet.mockResolvedValue(
+    mockedApi.getMe.mockResolvedValue(
       apiUser({ id: "user-1", group_id: "group-1" }),
     );
 
@@ -114,7 +115,7 @@ describe("InvitePage", () => {
   });
 
   it("explains that another group must be left first", async () => {
-    mockedApi.getMeQuiet.mockResolvedValue(
+    mockedApi.getMe.mockResolvedValue(
       apiUser({ id: "user-1", group_id: "group-2" }),
     );
 
@@ -132,7 +133,7 @@ describe("InvitePage", () => {
   });
 
   it("displays a clear error when the invite is revoked", async () => {
-    mockedApi.getInvitePreview.mockRejectedValue(
+    mockedApi.previewInvite.mockRejectedValue(
       new Error("Ссылка-приглашение недействительна или отозвана"),
     );
 
@@ -163,5 +164,66 @@ describe("InvitePage", () => {
       await screen.findByText(/Вы уже состоите в другой группе/i),
     ).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "ИУ5-11Б" })).toBeInTheDocument();
+  });
+
+  it("warns an elder that the link is their own student invite", async () => {
+    mockedApi.getMe.mockResolvedValue(
+      apiUser({
+        id: "user-1",
+        role: "elder",
+        group_id: "group-1",
+        group_name: "ИУ5-11Б",
+      }),
+    );
+
+    render(<InvitePage />);
+
+    expect(
+      await screen.findByText(/Вы уже староста этой группы/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "В панель управления" }),
+    ).toHaveAttribute("href", "/");
+    expect(
+      screen.queryByRole("button", { name: "Присоединиться к группе" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("strips invite_ prefix from token in route params", async () => {
+    mockedParams.mockReturnValue({ token: "invite_stripped-token" });
+    mockedApi.getMe.mockResolvedValue(null);
+
+    render(<InvitePage />);
+
+    expect(await screen.findByText("ИУ5-11Б")).toBeInTheDocument();
+    expect(mockedApi.previewInvite).toHaveBeenCalledWith("stripped-token");
+  });
+
+  it("guards against duplicate in-flight join clicks", async () => {
+    const user = userEvent.setup();
+    mockedApi.getMe.mockResolvedValue(apiUser({ id: "user-1", group_id: null }));
+    let resolveJoin: (val: ApiUser) => void = () => {};
+    mockedApi.joinGroup.mockReturnValue(
+      new Promise((resolve) => {
+        resolveJoin = resolve;
+      }),
+    );
+
+    render(<InvitePage />);
+
+    const button = await screen.findByRole("button", {
+      name: "Присоединиться к группе",
+    });
+    await user.click(button);
+    await user.click(button);
+
+    expect(mockedApi.joinGroup).toHaveBeenCalledTimes(1);
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("aria-busy", "true");
+
+    resolveJoin(apiUser({ id: "user-1", group_id: "g-1" }));
+    expect(
+      await screen.findByText(/Вы успешно вступили в группу!/i),
+    ).toBeInTheDocument();
   });
 });

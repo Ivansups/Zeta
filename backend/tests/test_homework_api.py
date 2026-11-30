@@ -781,3 +781,41 @@ async def test_update_homework_can_clear_subgroup_to_group_wide(
 
     assert resp.status_code == 200
     assert resp.json()["subgroup"] is None
+
+
+@pytest.mark.asyncio
+async def test_update_homework_can_rebind_and_clear_schedule_pair(
+    client: AsyncClient, db_session: AsyncSession, test_settings: Settings
+) -> None:
+    group = await _create_group(db_session, "CS-805")
+    elder = await _create_user(
+        db_session, telegram_id=9705, role=RoleEnum.ELDER.value, group_id=group.id
+    )
+    pair = await _create_pair(db_session, group.id, subject="Физика")
+    homework = Homework(
+        group_id=group.id,
+        schedule_pair_id=pair.id,
+        title="Лаба по физике",
+        description="Сдать отчет",
+        deadline=_now() + timedelta(days=3),
+    )
+    db_session.add(homework)
+    await db_session.commit()
+
+    # Clear schedule_pair_id (unbind)
+    resp_clear = await client.patch(
+        f"/homework/{homework.id}",
+        headers=_auth_header(elder, test_settings),
+        json={"schedule_pair_id": None},
+    )
+    assert resp_clear.status_code == 200
+    assert resp_clear.json()["schedule_pair_id"] is None
+
+    # Rebind back to pair
+    resp_rebind = await client.patch(
+        f"/homework/{homework.id}",
+        headers=_auth_header(elder, test_settings),
+        json={"schedule_pair_id": str(pair.id)},
+    )
+    assert resp_rebind.status_code == 200
+    assert resp_rebind.json()["schedule_pair_id"] == str(pair.id)

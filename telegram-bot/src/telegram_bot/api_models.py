@@ -50,3 +50,13 @@ class AskResponse(BaseModel):
 
     answer: str
     items: list[HomeworkItem] = Field(default_factory=list)
+
+
+class InvitePreview(BaseModel):
+    """Invite details shown before the user confirms joining."""
+
+    group_id: str | None = None
+    group_name: str | None = None
+    subgroup_number: int | None = None
+    role: str
+    expires_at: datetime
