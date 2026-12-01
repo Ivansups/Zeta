@@ -1,15 +1,24 @@
 "use client";
 
-import { Check, Copy, Link2, RefreshCw, UserRound } from "lucide-react";
-import type { Subgroup } from "@/lib/types";
+import { Copy, Link2, RefreshCw, UserRound } from "lucide-react";
+import { useId, useState } from "react";
 
-export type Invitation = {
-  subgroup: Subgroup;
-  /** Filled only right after creation: the raw token is never stored in plain form. */
+export type InvitationLink = {
+  /** Web link, filled only right after creation: the raw token is never stored. */
   link: string | null;
+  /** Telegram deep link for the same token, when the bot username is known. */
+  botLink?: string | null;
+  /** Direct Mini App deep link, when the app short name is configured. */
+  miniAppLink?: string | null;
   id?: string;
   /** ISO date of the invite expiry, present while an active invite exists. */
   expiresAt?: string | null;
+};
+
+type LinkTab = {
+  id: string;
+  label: string;
+  url: string;
 };
 
 function formatExpiry(iso: string): string {
@@ -24,19 +33,49 @@ function formatExpiry(iso: string): string {
   }).format(date);
 }
 
+function buildLinkTabs(invitation: InvitationLink): LinkTab[] {
+  const tabs: LinkTab[] = [];
+  if (invitation.botLink) {
+    tabs.push({ id: "telegram", label: "Telegram-ссылка", url: invitation.botLink });
+  }
+  if (invitation.link) {
+    tabs.push({ id: "web", label: "Ссылка для браузера", url: invitation.link });
+  }
+  if (invitation.miniAppLink) {
+    tabs.push({ id: "mini-app", label: "Mini App", url: invitation.miniAppLink });
+  }
+  return tabs;
+}
+
 export function InviteCard({
+  title,
+  description,
   invitation,
+  linkLabel,
+  copyLabel,
+  createLabel,
+  revokeLabel,
   onCreate,
   onCopy,
   onRevoke,
 }: {
-  invitation: Invitation;
-  onCreate: (subgroup: Subgroup) => void;
-  onCopy: (subgroup: Subgroup, link: string) => void;
-  onRevoke: (subgroup: Subgroup) => void;
+  title: string;
+  description: string;
+  invitation: InvitationLink;
+  linkLabel: string;
+  copyLabel: string;
+  createLabel: string;
+  revokeLabel: string;
+  onCreate: () => void;
+  onCopy: (link: string) => void;
+  onRevoke: () => void;
 }): React.JSX.Element {
-  const { subgroup, link, expiresAt } = invitation;
-  const hasActiveInvite = Boolean(link || expiresAt);
+  const inputId = useId();
+  const { expiresAt } = invitation;
+  const [selectedTabId, setSelectedTabId] = useState<string | null>(null);
+  const tabs = buildLinkTabs(invitation);
+  const activeTab = tabs.find((tab) => tab.id === selectedTabId) ?? tabs[0];
+  const hasActiveInvite = Boolean(invitation.link || expiresAt);
 
   return (
     <article className="invite-card">
@@ -45,68 +84,74 @@ export function InviteCard({
           <UserRound size={20} strokeWidth={1.75} />
         </span>
         <div>
-          <h2>Подгруппа {subgroup}</h2>
-          <p>Многоразовая ссылка для студентов подгруппы</p>
+          <h2>{title}</h2>
+          <p>{description}</p>
         </div>
       </div>
 
-      {link ? (
+      {activeTab ? (
         <div style={{ marginTop: "16px" }}>
-          <label className="sr-only" htmlFor={`invite-${subgroup}`}>
-            Ссылка для подгруппы {subgroup}
+          {expiresAt ? (
+            <p className="invite-status">
+              <span className="invite-status-dot" aria-hidden="true" />
+              Ссылка активна · до {formatExpiry(expiresAt)}
+            </p>
+          ) : null}
+          {tabs.length > 1 ? (
+            <div className="invite-link-tabs" role="tablist" aria-label="Тип ссылки">
+              {tabs.map((tab) => (
+                <button
+                  key={tab.id}
+                  className="invite-link-tab"
+                  type="button"
+                  role="tab"
+                  aria-selected={tab.id === activeTab.id}
+                  onClick={() => setSelectedTabId(tab.id)}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          <label className="sr-only" htmlFor={inputId}>
+            {linkLabel}
           </label>
           <div className="invite-input-row">
-            <input id={`invite-${subgroup}`} readOnly value={link} />
+            <input id={inputId} readOnly value={activeTab.url} />
             <button
               className="invite-input-copy-btn"
               type="button"
-              aria-label={`Копировать ссылку для подгруппы ${subgroup}`}
+              aria-label={copyLabel}
               title="Копировать ссылку"
-              onClick={() => onCopy(subgroup, link)}
+              onClick={() => onCopy(activeTab.url)}
             >
               <Copy size={17} aria-hidden="true" />
             </button>
           </div>
-          {expiresAt ? (
-            <p className="invite-expiry-note">Действует до {formatExpiry(expiresAt)}</p>
-          ) : null}
           <div className="invite-meta-row">
-            <span className="invite-active-badge">
-              <Check size={15} aria-hidden="true" />
-              Ссылка активна
-            </span>
-            <button
-              className="invite-revoke-btn"
-              type="button"
-              onClick={() => onRevoke(subgroup)}
-            >
+            <button className="invite-revoke-btn" type="button" onClick={onRevoke}>
               <RefreshCw size={15} aria-hidden="true" />
-              Отозвать ссылку для подгруппы {subgroup}
+              {revokeLabel}
             </button>
           </div>
         </div>
       ) : hasActiveInvite ? (
         <div style={{ marginTop: "16px" }}>
+          <p className="invite-status">
+            <span className="invite-status-dot" aria-hidden="true" />
+            Ссылка активна · до {expiresAt ? formatExpiry(expiresAt) : "—"}
+          </p>
           <p className="invite-expiry-note">
-            Ссылка активна, действует до {expiresAt ? formatExpiry(expiresAt) : "—"}.
             Скопировать её заново нельзя — создайте новую.
           </p>
           <div className="invite-meta-row">
-            <button
-              className="button button-primary"
-              type="button"
-              onClick={() => onCreate(subgroup)}
-            >
+            <button className="button button-primary" type="button" onClick={onCreate}>
               <Link2 size={16} aria-hidden="true" />
-              Создать новую ссылку для подгруппы {subgroup}
+              {createLabel}
             </button>
-            <button
-              className="invite-revoke-btn"
-              type="button"
-              onClick={() => onRevoke(subgroup)}
-            >
+            <button className="invite-revoke-btn" type="button" onClick={onRevoke}>
               <RefreshCw size={15} aria-hidden="true" />
-              Отозвать ссылку для подгруппы {subgroup}
+              {revokeLabel}
             </button>
           </div>
         </div>
@@ -115,10 +160,10 @@ export function InviteCard({
           className="button button-primary"
           style={{ width: "100%", marginTop: "20px" }}
           type="button"
-          onClick={() => onCreate(subgroup)}
+          onClick={onCreate}
         >
           <Link2 size={16} aria-hidden="true" />
-          Создать ссылку для подгруппы {subgroup}
+          {createLabel}
         </button>
       )}
     </article>

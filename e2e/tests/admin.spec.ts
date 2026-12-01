@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 /**
  * The dev-login fixture user is seeded as a bootstrap admin
@@ -18,7 +18,10 @@ test.describe("admin panel", () => {
     // The panel shows either the group list heading or, on an empty database,
     // the "no groups yet" copy. Both mean the admin tab rendered its content.
     await expect(
-      page.getByRole("tabpanel", { name: "Все группы" }).getByRole("paragraph"),
+      page
+        .getByRole("tabpanel", { name: "Все группы" })
+        .getByRole("paragraph")
+        .first(),
     ).toBeVisible();
   });
 

@@ -2376,19 +2376,58 @@ a {
   gap: 12px;
 }
 
-.invite-active-badge {
-  display: inline-flex;
+.invite-status {
+  display: flex;
   align-items: center;
   gap: 6px;
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.invite-status-dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--accent-green);
+}
+
+.invite-link-tabs {
+  display: inline-flex;
+  gap: 2px;
+  margin-bottom: 8px;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+}
+
+.invite-link-tab {
+  padding: 5px 10px;
+  border-radius: calc(var(--radius-md) - 2px);
   font-size: 12px;
   font-weight: 500;
-  color: var(--accent-green);
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-spring),
+    color var(--duration-fast) var(--ease-spring);
+}
+
+.invite-link-tab[aria-selected="true"] {
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: var(--shadow-sm);
+}
+
+.invite-link-tab:hover {
+  color: var(--foreground);
 }
 
 .invite-expiry-note {
   margin: 10px 0 0;
   font-size: 13px;
-  color: var(--text-muted);
+  color: var(--muted);
 }
 
 .invite-revoke-btn {

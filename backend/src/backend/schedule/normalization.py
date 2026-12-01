@@ -56,6 +56,11 @@ _DAY_ALIASES: dict[str, str] = {
 _TIME_PATTERN = re.compile(r"^(\d{1,2})[:.](\d{2})(?::\d{2})?$")
 
 
+def normalize_group_name(value: str) -> str:
+    """Collapse the stray whitespace present in timetable headers."""
+    return " ".join(value.split())
+
+
 def normalize_day_of_week(value: str) -> str:
     """Convert any supported day spelling into the canonical Russian name."""
     key = value.strip().strip(".,").lower()

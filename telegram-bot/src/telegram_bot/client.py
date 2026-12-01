@@ -12,6 +12,7 @@ from telegram_bot.api_models import (
     BotUser,
     ConfirmedHomework,
     HomeworkDraft,
+    InvitePreview,
     SchedulePair,
 )
 
@@ -221,3 +222,8 @@ class BackendClient:
         return [
             _validate_payload(SchedulePair, item, "/schedule/week") for item in payload
         ]
+
+    async def preview_invite(self, token: str) -> InvitePreview:
+        """Describe an invite without consuming it."""
+        payload = await self._post_json("/auth/invites/preview", {"token": token})
+        return _validate_payload(InvitePreview, payload, "/auth/invites/preview")

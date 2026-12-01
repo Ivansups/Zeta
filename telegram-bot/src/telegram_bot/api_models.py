@@ -72,3 +72,13 @@ class SchedulePair(BaseModel):
     is_online: bool = False
     lesson_type: str = "other"
     notes: list[str] = Field(default_factory=list)
+
+
+class InvitePreview(BaseModel):
+    """Invite details shown before the user confirms joining."""
+
+    group_id: str | None = None
+    group_name: str | None = None
+    subgroup_number: int | None = None
+    role: str
+    expires_at: datetime

@@ -34,6 +34,13 @@ Target another host with `E2E_BASE_URL=http://localhost:3000 pnpm test`.
 
 ## How auth works
 
-`tests/auth.setup.ts` runs first: it clicks the dev-login button once and saves
-cookies to `playwright/.auth/user.json`. Every spec reuses that storage state,
-so specs never log in themselves. Delete the file to force a fresh session.
+`tests/fixtures.ts` overrides the `page` fixture: before every test it performs
+a UI dev-login, so each test gets its own refresh-token family. Sharing one
+saved session used to break later specs — creating a group bumps `token_version`
+and invalidates the access token, after which contexts raced to rotate the same
+refresh token and reuse detection logged them all out.
+
+`waitForSessionRefresh` polls `/auth/me` until the app finishes rotating the
+access token after such a bump. Tests that need a second user call dev-login
+with an explicit `telegram_id` in a separate browser context; see
+`tests/invite.spec.ts`.

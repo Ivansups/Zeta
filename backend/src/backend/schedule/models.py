@@ -104,6 +104,26 @@ class UnresolvedCell(BaseModel):
     week_parity: WeekParity
 
 
+class WorkbookGroupInfo(BaseModel):
+    """Group column found in a workbook header."""
+
+    course: int
+    name: str
+
+
+class WorkbookSheetInfo(BaseModel):
+    """Schedule sheet with the group columns available for scoped parsing."""
+
+    name: str
+    groups: list[WorkbookGroupInfo] = Field(default_factory=list)
+
+
+class WorkbookInspection(BaseModel):
+    """Workbook header contents, returned before a scoped parse."""
+
+    sheets: list[WorkbookSheetInfo] = Field(default_factory=list)
+
+
 class ScheduleParseResult(BaseModel):
     """Overall outcome of parsing a schedule file or sheet."""
 

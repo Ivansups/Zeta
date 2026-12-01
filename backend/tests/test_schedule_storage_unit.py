@@ -72,7 +72,7 @@ async def test_storage_service_save_parsed_schedule_idempotent() -> None:
     mock_session.add = MagicMock()
     test_group = Group(id=uuid.uuid4(), name="БПИ-211")
     mock_result = MagicMock()
-    mock_result.scalar_one_or_none.return_value = test_group
+    mock_result.scalars.return_value.all.return_value = [test_group]
     mock_session.execute.return_value = mock_result
 
     service = ScheduleStorageService(session=mock_session)

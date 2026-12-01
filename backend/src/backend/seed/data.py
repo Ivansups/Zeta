@@ -4,8 +4,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 DEMO_GROUP_NAME = "ФКН-241"
-DEMO_GROUP_FACULTY = "Медицинский факультет"
-DEMO_GROUP_UNIVERSITY = "Московский государственный университет"
+DEMO_GROUP_FACULTY = "Факультет компьютерных наук"
+DEMO_GROUP_UNIVERSITY = "Воронежский государственный университет"
 
 DEMO_ADMIN_TELEGRAM_ID = 910_000_001
 DEMO_ELDER_TELEGRAM_ID = 910_000_002
