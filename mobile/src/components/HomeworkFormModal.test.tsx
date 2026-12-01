@@ -1,0 +1,172 @@
+import React from "react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+
+import { HomeworkFormModal } from "./HomeworkFormModal";
+import { api } from "../services/api";
+import type { HomeworkItem, SchedulePair } from "../types";
+
+jest.mock("../services/api", () => ({
+  api: {
+    createHomework: jest.fn(),
+    updateHomework: jest.fn(),
+    deleteHomework: jest.fn(),
+  },
+}));
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const pair: SchedulePair = {
+  id: "pair-1",
+  pairNumber: 1,
+  timeStart: "08:30",
+  timeEnd: "10:05",
+  subject: "Физика",
+  teacher: "Орлов П.С.",
+  classroom: "лаб. 14",
+  day: "monday",
+  subgroup: 1,
+};
+
+const homework: HomeworkItem = {
+  id: "hw-1",
+  schedulePairId: "pair-1",
+  subject: "Математика",
+  title: "Старая тема",
+  description: "Старое описание",
+  deadline: "2026-12-05T23:59:00Z",
+  day: "saturday",
+  subgroup: 2,
+};
+
+const savedHomework: HomeworkItem = {
+  ...homework,
+  title: "Новая тема",
+  description: "Новое описание",
+};
+
+describe("HomeworkFormModal", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("validates required fields before saving", async () => {
+    await render(
+      <HomeworkFormModal
+        pair={pair}
+        onClose={jest.fn()}
+        onSaved={jest.fn()}
+      />,
+    );
+
+    await fireEvent.press(screen.getByText("Сохранить"));
+
+    expect(screen.getByText("Укажите тему задания")).toBeTruthy();
+    expect(screen.getByText("Добавьте описание задания")).toBeTruthy();
+    expect(api.createHomework).not.toHaveBeenCalled();
+  });
+
+  it("creates a homework for the selected pair", async () => {
+    jest.mocked(api.createHomework).mockResolvedValue(savedHomework);
+
+    const onSaved = jest.fn();
+    await render(
+      <HomeworkFormModal
+        pair={pair}
+        onClose={jest.fn()}
+        onSaved={onSaved}
+      />,
+    );
+
+    await fireEvent.changeText(screen.getByLabelText("Тема задания"), "Новая тема");
+    await fireEvent.changeText(
+      screen.getByLabelText("Описание задания"),
+      "Новое описание",
+    );
+    await fireEvent.press(screen.getByText("Сохранить"));
+
+    await waitFor(() => {
+      expect(api.createHomework).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: "Новая тема",
+          description: "Новое описание",
+          subject: "Физика",
+          subgroup: 1,
+          schedule_pair_id: "pair-1",
+          deadline: expect.stringMatching(/T23:59:00$/),
+        }),
+      );
+    });
+    expect(onSaved).toHaveBeenCalledTimes(1);
+  });
+
+  it("prefills and updates an existing homework", async () => {
+    jest.mocked(api.updateHomework).mockResolvedValue(savedHomework);
+
+    const onSaved = jest.fn();
+    await render(
+      <HomeworkFormModal
+        homework={homework}
+        onClose={jest.fn()}
+        onSaved={onSaved}
+      />,
+    );
+
+    expect(screen.getByDisplayValue("Старая тема")).toBeTruthy();
+    expect(screen.getByDisplayValue("Старое описание")).toBeTruthy();
+
+    await fireEvent.changeText(screen.getByLabelText("Тема задания"), "Новая тема");
+    await fireEvent.changeText(
+      screen.getByLabelText("Описание задания"),
+      "Новое описание",
+    );
+    await fireEvent.press(screen.getByText("Сохранить"));
+
+    await waitFor(() => {
+      expect(api.updateHomework).toHaveBeenCalledWith(
+        "hw-1",
+        expect.objectContaining({
+          title: "Новая тема",
+          description: "Новое описание",
+          subgroup: 2,
+          schedule_pair_id: "pair-1",
+          deadline: "2026-12-05T23:59:00",
+        }),
+      );
+    });
+    expect(onSaved).toHaveBeenCalledTimes(1);
+  });
+
+  it("deletes a homework only after confirmation", async () => {
+    jest.mocked(api.deleteHomework).mockResolvedValue(undefined);
+
+    const onSaved = jest.fn();
+    await render(
+      <HomeworkFormModal
+        homework={homework}
+        onClose={jest.fn()}
+        onSaved={onSaved}
+      />,
+    );
+
+    await fireEvent.press(screen.getByText("Удалить задание"));
+    expect(api.deleteHomework).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByText("Подтвердить удаление"));
+
+    await waitFor(() => {
+      expect(api.deleteHomework).toHaveBeenCalledWith("hw-1");
+    });
+    expect(onSaved).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows fallback title when opened without a pair or subject", async () => {
+    await render(
+      <HomeworkFormModal
+        onClose={jest.fn()}
+        onSaved={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Домашнее задание")).toBeTruthy();
+  });
+});

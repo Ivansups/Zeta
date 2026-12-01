@@ -1,8 +1,10 @@
-import React, { useState, useEffect } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, View, ScrollView, TouchableOpacity } from "react-native";
-import { DayOfWeek, SchedulePair, Subgroup, User } from "../types";
+import { DayOfWeek, HomeworkItem, SchedulePair, Subgroup, User } from "../types";
 import { api } from "../services/api";
 import { theme } from "../theme/colors";
+import { canManageHomework } from "../lib/roles";
+import { HomeworkFormModal } from "./HomeworkFormModal";
 
 interface ScheduleScreenProps {
   user: User;
@@ -26,26 +28,77 @@ export function ScheduleScreen({
   const [selectedDay, setSelectedDay] = useState<DayOfWeek>("monday");
   const [pairs, setPairs] = useState<SchedulePair[]>([]);
   const [daysWithHw, setDaysWithHw] = useState<DayOfWeek[]>([]);
+  const [loadError, setLoadError] = useState<string>("");
+  const [modalVisible, setModalVisible] = useState(false);
+  const [selectedPair, setSelectedPair] = useState<SchedulePair | null>(null);
+  const isMounted = useRef(true);
+  const canManage = canManageHomework(user.role);
 
-  useEffect(() => {
-    let isMounted = true;
-    void api.getSchedule(selectedDay, subgroup).then((data: SchedulePair[]) => {
-      if (isMounted) {
-        setPairs(data);
+  const loadData = useCallback(async (): Promise<void> => {
+    const [schedule, homeworks] = await Promise.all([
+      api.getSchedule(selectedDay, subgroup),
+      api.getHomeworks(subgroup),
+    ]);
+    if (!isMounted.current) {
+      return;
+    }
+    setLoadError("");
+
+    const homeworkByPair = new Map<string, HomeworkItem>();
+    for (const homework of homeworks) {
+      if (homework.schedulePairId) {
+        homeworkByPair.set(homework.schedulePairId, homework);
       }
-    });
-    void api.getDaysWithHomework(subgroup).then((hwDays: DayOfWeek[]) => {
-      if (isMounted) {
-        setDaysWithHw(hwDays);
-      }
-    });
-    return () => {
-      isMounted = false;
-    };
+    }
+
+    setPairs(
+      schedule.map((pair) => {
+        const homework = homeworkByPair.get(pair.id);
+        return homework
+          ? { ...pair, homeworkItem: homework, homework: homework.title }
+          : pair;
+      }),
+    );
+    setDaysWithHw(Array.from(new Set(homeworks.map((homework) => homework.day))));
   }, [selectedDay, subgroup]);
 
+  const runLoadData = useCallback((): void => {
+    void loadData().catch((error: unknown) => {
+      if (isMounted.current) {
+        setLoadError(
+          error instanceof Error ? error.message : "Не удалось загрузить расписание",
+        );
+      }
+    });
+  }, [loadData]);
+
+  useEffect(() => {
+    isMounted.current = true;
+    runLoadData();
+    return () => {
+      isMounted.current = false;
+    };
+  }, [runLoadData]);
+
+  const handleAddHomework = (pair: SchedulePair): void => {
+    setSelectedPair(pair);
+    setModalVisible(true);
+  };
+
+  const handleClose = (): void => {
+    setModalVisible(false);
+    setSelectedPair(null);
+  };
+
+  const handleSaved = (): void => {
+    setModalVisible(false);
+    setSelectedPair(null);
+    runLoadData();
+  };
+
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <>
+      <ScrollView contentContainerStyle={styles.container}>
       {/* Шапка страницы */}
       <View style={styles.header}>
         <Text style={styles.eyebrow}>
@@ -115,7 +168,13 @@ export function ScheduleScreen({
           {DAYS.find((d) => d.key === selectedDay)?.date} октября · {pairs.length} пары
         </Text>
 
-        {pairs.length === 0 ? (
+        {loadError ? (
+          <View style={styles.emptyCard}>
+            <Text accessibilityRole="alert" style={styles.errorText}>
+              {loadError}
+            </Text>
+          </View>
+        ) : pairs.length === 0 ? (
           <View style={styles.emptyCard}>
             <Text style={styles.emptyText}>В этот день занятий нет</Text>
           </View>
@@ -162,12 +221,32 @@ export function ScheduleScreen({
                     </Text>
                   </View>
                 )}
+
+                {canManage ? (
+                  <TouchableOpacity
+                    style={styles.addHomeworkButton}
+                    onPress={() => handleAddHomework(pair)}
+                    testID={`add-homework-${pair.id}`}
+                  >
+                    <Text style={styles.addHomeworkButtonText}>+ ДЗ</Text>
+                  </TouchableOpacity>
+                ) : null}
               </View>
             </View>
           ))
         )}
       </View>
-    </ScrollView>
+      </ScrollView>
+
+      {modalVisible && (
+        <HomeworkFormModal
+          pair={selectedPair}
+          defaultSubgroup={subgroup}
+          onClose={handleClose}
+          onSaved={handleSaved}
+        />
+      )}
+    </>
   );
 }
 
@@ -396,6 +475,21 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: theme.colors.mutedStrong,
   },
+  addHomeworkButton: {
+    alignSelf: "flex-start",
+    marginTop: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: theme.radii.sm,
+    backgroundColor: theme.colors.primarySoft,
+    borderWidth: 1,
+    borderColor: theme.colors.primary,
+  },
+  addHomeworkButtonText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: theme.colors.primary,
+  },
   emptyCard: {
     backgroundColor: theme.colors.surface,
     borderRadius: theme.radii.md,
@@ -407,5 +501,10 @@ const styles = StyleSheet.create({
   emptyText: {
     fontSize: 13,
     color: theme.colors.muted,
+  },
+  errorText: {
+    fontSize: 13,
+    color: theme.colors.danger,
+    textAlign: "center",
   },
 });

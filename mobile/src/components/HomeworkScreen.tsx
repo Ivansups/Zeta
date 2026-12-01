@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   StyleSheet,
   Text,
@@ -9,6 +9,8 @@ import {
 import { DayOfWeek, HomeworkItem, Subgroup, User } from "../types";
 import { theme } from "../theme/colors";
 import { api } from "../services/api";
+import { canManageHomework } from "../lib/roles";
+import { HomeworkFormModal } from "./HomeworkFormModal";
 
 const DAY_LABELS: Record<DayOfWeek, string> = {
   monday: "Пн",
@@ -32,22 +34,64 @@ export function HomeworkScreen({
 }: HomeworkScreenProps): React.JSX.Element {
   const [homeworks, setHomeworks] = useState<HomeworkItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string>("");
+  const [modalVisible, setModalVisible] = useState(false);
+  const [editingHomework, setEditingHomework] = useState<HomeworkItem | null>(null);
+  const isMounted = useRef(true);
+  const canManage = canManageHomework(user.role);
 
-  useEffect(() => {
-    let isMounted = true;
-    void api.getHomeworks(subgroup).then((data: HomeworkItem[]) => {
-      if (isMounted) {
-        setHomeworks(data);
+  const loadHomeworks = useCallback(async (): Promise<void> => {
+    const data = await api.getHomeworks(subgroup);
+    if (isMounted.current) {
+      setLoadError("");
+      setHomeworks(data);
+      setLoading(false);
+    }
+  }, [subgroup]);
+
+  const runLoadHomeworks = useCallback((): void => {
+    void loadHomeworks().catch((error: unknown) => {
+      if (isMounted.current) {
+        setLoadError(
+          error instanceof Error ? error.message : "Не удалось загрузить задания",
+        );
         setLoading(false);
       }
     });
+  }, [loadHomeworks]);
+
+  useEffect(() => {
+    isMounted.current = true;
+    runLoadHomeworks();
     return () => {
-      isMounted = false;
+      isMounted.current = false;
     };
-  }, [subgroup]);
+  }, [runLoadHomeworks]);
+
+  const handleAdd = (): void => {
+    setEditingHomework(null);
+    setModalVisible(true);
+  };
+
+  const handleEdit = (homework: HomeworkItem): void => {
+    setEditingHomework(homework);
+    setModalVisible(true);
+  };
+
+  const handleClose = (): void => {
+    setModalVisible(false);
+    setEditingHomework(null);
+  };
+
+  const handleSaved = (): void => {
+    setModalVisible(false);
+    setEditingHomework(null);
+    runLoadHomeworks();
+  };
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <>
+      <ScrollView contentContainerStyle={styles.container}>
       {/* Шапка */}
       <View style={styles.header}>
         <Text style={styles.eyebrow}>Группа {user.groupName}</Text>
@@ -98,7 +142,13 @@ export function HomeworkScreen({
       )}
 
       {/* Список заданий */}
-      {loading ? (
+      {loadError ? (
+        <View style={styles.emptyContainer}>
+          <Text accessibilityRole="alert" style={styles.errorText}>
+            {loadError}
+          </Text>
+        </View>
+      ) : loading ? (
         <View style={styles.emptyContainer}>
           <Text style={styles.emptySubtitle}>Загрузка заданий...</Text>
         </View>
@@ -147,21 +197,42 @@ export function HomeworkScreen({
                   </Text>
                 </View>
               </View>
+
+              {canManage ? (
+                <TouchableOpacity
+                  style={styles.editButton}
+                  onPress={() => handleEdit(hw)}
+                  testID={`edit-homework-${hw.id}`}
+                >
+                  <Text style={styles.editButtonText}>Редактировать</Text>
+                </TouchableOpacity>
+              ) : null}
             </View>
           ))}
         </View>
       )}
 
       {/* Действия старосты / хелпера */}
-      {(user.role === "elder" || user.role === "helper") && (
+      {canManage && (
         <TouchableOpacity
           style={styles.addButton}
+          onPress={handleAdd}
           testID="add-homework-button"
         >
           <Text style={styles.addButtonText}>+ Добавить задание</Text>
         </TouchableOpacity>
       )}
-    </ScrollView>
+      </ScrollView>
+
+      {modalVisible && (
+        <HomeworkFormModal
+          homework={editingHomework}
+          defaultSubgroup={subgroup}
+          onClose={handleClose}
+          onSaved={handleSaved}
+        />
+      )}
+    </>
   );
 }
 
@@ -357,5 +428,23 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "700",
     color: theme.colors.primary,
+  },
+  editButton: {
+    marginTop: 10,
+    alignSelf: "flex-start",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: theme.radii.sm,
+    backgroundColor: theme.colors.primarySoft,
+  },
+  editButtonText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: theme.colors.primary,
+  },
+  errorText: {
+    fontSize: 13,
+    color: theme.colors.danger,
+    textAlign: "center",
   },
 });

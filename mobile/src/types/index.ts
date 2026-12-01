@@ -36,6 +36,16 @@ export interface HomeworkItem {
   updatedAt?: string;
 }
 
+/** Payload accepted by POST /homework and PATCH /homework/{id}. */
+export interface HomeworkPayload {
+  title: string;
+  description: string;
+  deadline: string;
+  subgroup?: Subgroup | null;
+  subject?: string;
+  schedule_pair_id?: string;
+}
+
 export interface SchedulePair {
   id: string;
   groupId?: string;

@@ -5,6 +5,20 @@ import App from "./App";
 // Enable React act environment for testing
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+const WAIT_OPTS = { timeout: 5000 };
+
+async function loginAsMockStudent(): Promise<void> {
+  fireEvent.press(screen.getByTestId("login-button"));
+  await waitFor(() => {
+    expect(screen.getByText(/Группа ИУ5-11Б/)).toBeTruthy();
+  }, WAIT_OPTS);
+}
+
+beforeEach(() => {
+  // Tests must not depend on a locally running backend: the app falls back to mock data.
+  globalThis.fetch = jest.fn().mockRejectedValue(new Error("network disabled in tests"));
+});
+
 describe("Mobile App (Zeta) - Iteration 1 & 2", () => {
   it("renders login screen initially with Telegram button", async () => {
     await render(<App />);
@@ -23,23 +37,19 @@ describe("Mobile App (Zeta) - Iteration 1 & 2", () => {
     await waitFor(() => {
       expect(screen.getByText(/Группа ИУ5-11Б/)).toBeTruthy();
       expect(screen.getByText(/Иван Иванов/)).toBeTruthy();
-    });
+    }, WAIT_OPTS);
 
     // Расписание по умолчанию на понедельник
     await waitFor(() => {
       expect(screen.getByText("Математический анализ")).toBeTruthy();
       expect(screen.getByText("Программирование на C++ (Лаб)")).toBeTruthy();
-    });
+    }, WAIT_OPTS);
   });
 
   it("switches subgroup and updates schedule pairs", async () => {
     await render(<App />);
 
-    fireEvent.press(screen.getByTestId("login-button"));
-
-    await waitFor(() => {
-      expect(screen.getByText(/Группа ИУ5-11Б/)).toBeTruthy();
-    });
+    await loginAsMockStudent();
 
     // Переключаем на подгруппу 2
     const subgroup2Btn = screen.getByTestId("subgroup-btn-2");
@@ -49,39 +59,31 @@ describe("Mobile App (Zeta) - Iteration 1 & 2", () => {
       // Для подгруппы 2 вместо C++ должен быть Иностранный язык
       expect(screen.getByText("Иностранный язык")).toBeTruthy();
       expect(screen.queryByText("Программирование на C++ (Лаб)")).toBeNull();
-    });
+    }, WAIT_OPTS);
   });
 
   it("displays homework badges and week-strip dots in schedule (S-07)", async () => {
     await render(<App />);
 
-    fireEvent.press(screen.getByTestId("login-button"));
-
-    await waitFor(() => {
-      expect(screen.getByText(/Группа ИУ5-11Б/)).toBeTruthy();
-    });
+    await loginAsMockStudent();
 
     // Проверяем наличие индикатора ДЗ на понедельнике
     await waitFor(() => {
       expect(screen.getByTestId("hw-dot-monday")).toBeTruthy();
-    });
+    }, WAIT_OPTS);
 
     // Проверяем отображение бейджа ДЗ на карточке матанализа
     await waitFor(() => {
       expect(
         screen.getByText("📝 ДЗ: № 14.1–14.8 из задачника Демидовича")
       ).toBeTruthy();
-    });
+    }, WAIT_OPTS);
   });
 
   it("displays homework list with deadlines and filters by subgroup (S-07)", async () => {
     await render(<App />);
 
-    fireEvent.press(screen.getByTestId("login-button"));
-
-    await waitFor(() => {
-      expect(screen.getByText(/Группа ИУ5-11Б/)).toBeTruthy();
-    });
+    await loginAsMockStudent();
 
     // Переключаемся на вкладку ДЗ
     fireEvent.press(screen.getByTestId("tab-homework"));
@@ -92,7 +94,7 @@ describe("Mobile App (Zeta) - Iteration 1 & 2", () => {
       expect(
         screen.getByText("Лабораторная 3: Красно-чёрное дерево")
       ).toBeTruthy();
-    });
+    }, WAIT_OPTS);
 
     // Переключаем подгруппу на 2
     fireEvent.press(screen.getByTestId("hw-subgroup-btn-2"));
@@ -102,23 +104,19 @@ describe("Mobile App (Zeta) - Iteration 1 & 2", () => {
       expect(
         screen.queryByText("Лабораторная 3: Красно-чёрное дерево")
       ).toBeNull();
-    });
+    }, WAIT_OPTS);
   });
 
   it("switches tabs between schedule, homework and profile", async () => {
     await render(<App />);
 
-    fireEvent.press(screen.getByTestId("login-button"));
-
-    await waitFor(() => {
-      expect(screen.getByText(/Группа ИУ5-11Б/)).toBeTruthy();
-    });
+    await loginAsMockStudent();
 
     // Переключаемся на вкладку ДЗ
     fireEvent.press(screen.getByTestId("tab-homework"));
     await waitFor(() => {
       expect(screen.getByText("Домашние задания")).toBeTruthy();
-    });
+    }, WAIT_OPTS);
 
     // Переключаемся на вкладку Профиль
     fireEvent.press(screen.getByTestId("tab-profile"));
@@ -126,30 +124,26 @@ describe("Mobile App (Zeta) - Iteration 1 & 2", () => {
       expect(screen.getByText("Telegram ID")).toBeTruthy();
       expect(screen.getByText("student_101")).toBeTruthy();
       expect(screen.getByText("Выйти из аккаунта")).toBeTruthy();
-    });
+    }, WAIT_OPTS);
   });
 
   it("logs out and returns to login screen", async () => {
     await render(<App />);
 
-    fireEvent.press(screen.getByTestId("login-button"));
-
-    await waitFor(() => {
-      expect(screen.getByText(/Группа ИУ5-11Б/)).toBeTruthy();
-    });
+    await loginAsMockStudent();
 
     // Идём в профиль и жмём выход
     fireEvent.press(screen.getByTestId("tab-profile"));
 
     await waitFor(() => {
       expect(screen.getByTestId("logout-button")).toBeTruthy();
-    });
+    }, WAIT_OPTS);
 
     fireEvent.press(screen.getByTestId("logout-button"));
 
     await waitFor(() => {
       expect(screen.getByText("Войти через Telegram")).toBeTruthy();
       expect(screen.queryByText(/Группа ИУ5-11Б/)).toBeNull();
-    });
+    }, WAIT_OPTS);
   });
 });
