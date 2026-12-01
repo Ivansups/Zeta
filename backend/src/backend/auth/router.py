@@ -728,7 +728,7 @@ async def preview_invite(
 ) -> InvitePreviewResponse:
     """Describe an invite before joining; never consumes it."""
     try:
-        invite, group_name = await service.preview_invite(payload.token)
+        invite, group_name, elder_name = await service.preview_invite(payload.token)
     except ValueError as err:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -740,6 +740,7 @@ async def preview_invite(
         subgroup_number=invite.subgroup_number,
         role=invite.role,
         expires_at=invite.expires_at,
+        elder_name=elder_name,
     )
 
 

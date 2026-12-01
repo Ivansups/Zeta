@@ -194,6 +194,8 @@ export type ApiInvite = {
 };
 
 export type ApiInvitePreview = {
+  group_id?: string | null;
+  elder_name?: string | null;
   group_name?: string | null;
   subgroup_number?: number | null;
   role: string;

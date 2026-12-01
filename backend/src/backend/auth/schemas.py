@@ -115,6 +115,7 @@ class InvitePreviewResponse(BaseModel):
     subgroup_number: int | None = None
     role: str
     expires_at: datetime
+    elder_name: str | None = None
 
 
 class InviteResponse(BaseModel):

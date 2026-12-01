@@ -33,6 +33,7 @@ import {
 
 import { HomeworkEditor } from "./homework-editor";
 import { LessonCard } from "./lesson-card";
+import { OnboardingCard } from "./onboarding-card";
 import { ScheduleExcelModal } from "./schedule-excel-modal";
 import { SchedulePairEditor } from "./schedule-pair-editor";
 
@@ -399,6 +400,14 @@ export function ScheduleDashboard(): React.JSX.Element {
     setSavedMessage("Расписание успешно импортировано");
   }
 
+  if (loaded && !hasGroup) {
+    return (
+      <div className="page-wrap">
+        <OnboardingCard />
+      </div>
+    );
+  }
+
   return (
     <div className="page-wrap">
       <header className="page-header">
@@ -564,38 +573,6 @@ export function ScheduleDashboard(): React.JSX.Element {
 
             {!loaded ? (
               <p className="kanban-empty">Загружаем расписание…</p>
-            ) : !hasGroup ? (
-              <div
-                className="onboarding-no-group-card"
-                style={{
-                  padding: "32px 24px",
-                  textAlign: "center",
-                  background: "var(--surface)",
-                  borderRadius: "16px",
-                  border: "1px dashed var(--border)",
-                  margin: "12px 0",
-                }}
-              >
-                <h2 style={{ fontSize: "18px", marginBottom: "8px", color: "var(--foreground)" }}>
-                  У вас пока нет учебной группы
-                </h2>
-                <p
-                  style={{
-                    color: "var(--muted)",
-                    maxWidth: "480px",
-                    margin: "0 auto 20px",
-                    fontSize: "14px",
-                  }}
-                >
-                  Чтобы видеть расписание занятий и актуальные домашние задания,
-                  создайте свою группу или перейдите по ссылке-приглашению от старосты.
-                </p>
-                <div style={{ display: "flex", gap: "12px", justifyContent: "center" }}>
-                  <a href="/admin?tab=create_group" className="button button-primary">
-                    Создать группу
-                  </a>
-                </div>
-              </div>
             ) : dayLessons.length === 0 ? (
               <div className="kanban-empty" style={{ textAlign: "center", padding: "32px 16px" }}>
                 <p>На этот день пар нет</p>

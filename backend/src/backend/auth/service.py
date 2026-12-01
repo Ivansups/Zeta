@@ -163,7 +163,7 @@ class AuthService:
 
     async def preview_invite(
         self, raw_invite_token: str
-    ) -> tuple[InviteToken, str | None]:
+    ) -> tuple[InviteToken, str | None, str | None]:
         """Describe an invite without consuming it or touching the user."""
         invite = self._require_usable_invite(
             await self._get_invite(raw_invite_token), datetime.now(UTC)
@@ -174,7 +174,12 @@ class AuthService:
             if group is None or group.deleted_at is not None:
                 raise ValueError("Группа этого приглашения больше не существует")
             group_name = group.name
-        return invite, group_name
+        elder_name = None
+        if invite.created_by_user_id is not None:
+            creator = await self.session.get(User, invite.created_by_user_id)
+            if creator is not None:
+                elder_name = creator.display_name or creator.username
+        return invite, group_name, elder_name
 
     def _sync_bootstrap_admin(self, user: User, telegram_id: int) -> None:
         """Grant the admin role to listed IDs and revoke it when delisted."""
@@ -273,6 +278,13 @@ class AuthService:
             raise ValueError(
                 "Вы уже состоите в другой группе. Сначала покиньте текущую группу."
             )
+
+        if target_group_id is None:
+            raise ValueError("Приглашение не привязано к учебной группе")
+
+        if user.group_id is not None:
+            # Already a member: joining again must not demote or duplicate anything.
+            return
 
         user.group_id = target_group_id
         # A platform admin keeps the admin role: joining a group must not demote.
