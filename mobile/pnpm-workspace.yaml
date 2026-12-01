@@ -10,3 +10,6 @@ auditConfig:
     - GHSA-vfj7-8cjw-p6xm
     - GHSA-86w9-cpqp-85rv
     - GHSA-mrhx-c7xc-m3w5
+
+overrides:
+  cross-spawn: ^7.1.2

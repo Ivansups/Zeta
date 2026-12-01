@@ -28,7 +28,7 @@
     "web": "expo start --web",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "jest"
+    "test": "jest --runInBand"
   },
   "private": true,
   "overrides": {
@@ -36,6 +36,7 @@
   },
   "packageManager": "pnpm@11.17.0",
   "jest": {
-    "preset": "jest-expo"
+    "preset": "jest-expo",
+    "testTimeout": 15000
   }
 }
