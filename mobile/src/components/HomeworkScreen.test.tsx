@@ -129,4 +129,14 @@ describe("HomeworkScreen", () => {
       expect(screen.getByText("Новая тема")).toBeTruthy();
     });
   });
+
+  it("shows an error message when loading homeworks fails", async () => {
+    jest.mocked(api.getHomeworks).mockRejectedValueOnce(new Error("Ошибка сервера: 500"));
+
+    await render(<HomeworkScreen user={elder} subgroup={1} />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Ошибка сервера: 500")).toBeTruthy();
+    });
+  });
 });

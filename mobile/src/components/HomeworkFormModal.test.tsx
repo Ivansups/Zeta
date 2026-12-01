@@ -158,4 +158,15 @@ describe("HomeworkFormModal", () => {
     });
     expect(onSaved).toHaveBeenCalledTimes(1);
   });
+
+  it("shows fallback title when opened without a pair or subject", async () => {
+    await render(
+      <HomeworkFormModal
+        onClose={jest.fn()}
+        onSaved={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Домашнее задание")).toBeTruthy();
+  });
 });

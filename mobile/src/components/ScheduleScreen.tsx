@@ -28,6 +28,7 @@ export function ScheduleScreen({
   const [selectedDay, setSelectedDay] = useState<DayOfWeek>("monday");
   const [pairs, setPairs] = useState<SchedulePair[]>([]);
   const [daysWithHw, setDaysWithHw] = useState<DayOfWeek[]>([]);
+  const [loadError, setLoadError] = useState<string>("");
   const [modalVisible, setModalVisible] = useState(false);
   const [selectedPair, setSelectedPair] = useState<SchedulePair | null>(null);
   const isMounted = useRef(true);
@@ -41,6 +42,7 @@ export function ScheduleScreen({
     if (!isMounted.current) {
       return;
     }
+    setLoadError("");
 
     const homeworkByPair = new Map<string, HomeworkItem>();
     for (const homework of homeworks) {
@@ -60,13 +62,23 @@ export function ScheduleScreen({
     setDaysWithHw(Array.from(new Set(homeworks.map((homework) => homework.day))));
   }, [selectedDay, subgroup]);
 
+  const runLoadData = useCallback((): void => {
+    void loadData().catch((error: unknown) => {
+      if (isMounted.current) {
+        setLoadError(
+          error instanceof Error ? error.message : "Не удалось загрузить расписание",
+        );
+      }
+    });
+  }, [loadData]);
+
   useEffect(() => {
     isMounted.current = true;
-    void loadData();
+    runLoadData();
     return () => {
       isMounted.current = false;
     };
-  }, [loadData]);
+  }, [runLoadData]);
 
   const handleAddHomework = (pair: SchedulePair): void => {
     setSelectedPair(pair);
@@ -81,7 +93,7 @@ export function ScheduleScreen({
   const handleSaved = (): void => {
     setModalVisible(false);
     setSelectedPair(null);
-    void loadData();
+    runLoadData();
   };
 
   return (
@@ -156,7 +168,13 @@ export function ScheduleScreen({
           {DAYS.find((d) => d.key === selectedDay)?.date} октября · {pairs.length} пары
         </Text>
 
-        {pairs.length === 0 ? (
+        {loadError ? (
+          <View style={styles.emptyCard}>
+            <Text accessibilityRole="alert" style={styles.errorText}>
+              {loadError}
+            </Text>
+          </View>
+        ) : pairs.length === 0 ? (
           <View style={styles.emptyCard}>
             <Text style={styles.emptyText}>В этот день занятий нет</Text>
           </View>
@@ -483,5 +501,10 @@ const styles = StyleSheet.create({
   emptyText: {
     fontSize: 13,
     color: theme.colors.muted,
+  },
+  errorText: {
+    fontSize: 13,
+    color: theme.colors.danger,
+    textAlign: "center",
   },
 });

@@ -133,7 +133,7 @@ export function HomeworkFormModal({
           <Text style={styles.eyebrow}>
             {homework ? "Редактирование" : "Новое задание"}
           </Text>
-          <Text style={styles.title}>{pair?.subject ?? subject ?? "Домашнее задание"}</Text>
+          <Text style={styles.title}>{pair?.subject || subject || "Домашнее задание"}</Text>
 
           <ScrollView contentContainerStyle={styles.form}>
             <Text style={styles.label}>Предмет</Text>

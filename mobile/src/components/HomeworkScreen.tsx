@@ -34,6 +34,7 @@ export function HomeworkScreen({
 }: HomeworkScreenProps): React.JSX.Element {
   const [homeworks, setHomeworks] = useState<HomeworkItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string>("");
   const [modalVisible, setModalVisible] = useState(false);
   const [editingHomework, setEditingHomework] = useState<HomeworkItem | null>(null);
   const isMounted = useRef(true);
@@ -42,18 +43,30 @@ export function HomeworkScreen({
   const loadHomeworks = useCallback(async (): Promise<void> => {
     const data = await api.getHomeworks(subgroup);
     if (isMounted.current) {
+      setLoadError("");
       setHomeworks(data);
       setLoading(false);
     }
   }, [subgroup]);
 
+  const runLoadHomeworks = useCallback((): void => {
+    void loadHomeworks().catch((error: unknown) => {
+      if (isMounted.current) {
+        setLoadError(
+          error instanceof Error ? error.message : "Не удалось загрузить задания",
+        );
+        setLoading(false);
+      }
+    });
+  }, [loadHomeworks]);
+
   useEffect(() => {
     isMounted.current = true;
-    void loadHomeworks();
+    runLoadHomeworks();
     return () => {
       isMounted.current = false;
     };
-  }, [loadHomeworks]);
+  }, [runLoadHomeworks]);
 
   const handleAdd = (): void => {
     setEditingHomework(null);
@@ -73,7 +86,7 @@ export function HomeworkScreen({
   const handleSaved = (): void => {
     setModalVisible(false);
     setEditingHomework(null);
-    void loadHomeworks();
+    runLoadHomeworks();
   };
 
   return (
@@ -129,7 +142,13 @@ export function HomeworkScreen({
       )}
 
       {/* Список заданий */}
-      {loading ? (
+      {loadError ? (
+        <View style={styles.emptyContainer}>
+          <Text accessibilityRole="alert" style={styles.errorText}>
+            {loadError}
+          </Text>
+        </View>
+      ) : loading ? (
         <View style={styles.emptyContainer}>
           <Text style={styles.emptySubtitle}>Загрузка заданий...</Text>
         </View>
@@ -422,5 +441,10 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "600",
     color: theme.colors.primary,
+  },
+  errorText: {
+    fontSize: 13,
+    color: theme.colors.danger,
+    textAlign: "center",
   },
 });

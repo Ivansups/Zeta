@@ -102,4 +102,16 @@ describe("ScheduleScreen", () => {
     expect(screen.getByText("Новое задание")).toBeTruthy();
     expect(screen.getByDisplayValue("Физика")).toBeTruthy();
   });
+
+  it("shows an error message when loading schedule fails", async () => {
+    jest.mocked(api.getSchedule).mockRejectedValueOnce(new Error("Ошибка сервера: 500"));
+
+    await render(
+      <ScheduleScreen user={elder} subgroup={1} onSubgroupChange={jest.fn()} />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Ошибка сервера: 500")).toBeTruthy();
+    });
+  });
 });
