@@ -61,3 +61,18 @@ def test_production_settings_accept_real_secrets() -> None:
     )
 
     assert settings.environment == "production"
+
+
+def test_production_settings_reject_dev_login() -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        Settings(
+            _env_file=None,
+            environment="production",
+            database_url=DATABASE_URL,
+            telegram_bot_token="123456789:TEST-TOKEN",
+            jwt_secret_key="a" * 64,
+            internal_api_secret="b" * 64,
+            dev_login_enabled=True,
+        )
+
+    assert "DEV_LOGIN_ENABLED" in str(exc_info.value)

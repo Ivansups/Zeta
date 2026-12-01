@@ -6,7 +6,7 @@ from httpx import AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.auth.models import InviteToken, User
+from backend.auth.models import Group, InviteToken, User
 from backend.config import Settings
 from test_auth_api import make_widget_auth_data
 
@@ -219,3 +219,221 @@ async def test_admin_keeps_admin_role_after_joining_a_group(
     assert joined.status_code == 200
     assert joined.json()["role"] == "admin"
     assert joined.json()["group_name"] == "ADM-02"
+
+
+async def test_elder_cannot_demote_themselves_with_own_group_invite(
+    client: AsyncClient, test_settings: Settings, db_session: AsyncSession
+) -> None:
+    """An elder following their own student link stays the elder of the group."""
+    elder_access, _ = await _create_elder(client, test_settings, 9320, "SELF-ELDER")
+    invite = await client.post(
+        "/auth/invites/student",
+        json={"subgroup_number": 1},
+        headers={"Authorization": f"Bearer {elder_access}"},
+    )
+
+    joined = await client.post(
+        "/auth/invites/join",
+        json={"token": invite.json()["token"]},
+        headers={"Authorization": f"Bearer {elder_access}"},
+    )
+
+    assert joined.status_code == 400
+    assert "старост" in joined.json()["detail"].lower()
+
+    elder = (
+        await db_session.execute(select(User).where(User.telegram_id == 9320))
+    ).scalar_one()
+    await db_session.refresh(elder)
+    assert elder.role == "elder"
+
+
+async def test_elder_login_with_own_invite_keeps_elder_role(
+    client: AsyncClient, test_settings: Settings, db_session: AsyncSession
+) -> None:
+    """The Mini App login with an own invite must not break the elder account."""
+    elder_access, _ = await _create_elder(client, test_settings, 9321, "SELF-LOGIN")
+    invite = await client.post(
+        "/auth/invites/student",
+        json={"subgroup_number": 1},
+        headers={"Authorization": f"Bearer {elder_access}"},
+    )
+
+    login = await client.post(
+        "/auth/telegram/widget",
+        json=make_widget_auth_data(
+            telegram_id=9321,
+            bot_token=test_settings.telegram_bot_token,
+            invite_token=invite.json()["token"],
+        ),
+    )
+
+    assert login.status_code == 200
+    assert login.json()["user"]["role"] == "elder"
+
+    elder = (
+        await db_session.execute(select(User).where(User.telegram_id == 9321))
+    ).scalar_one()
+    await db_session.refresh(elder)
+    assert elder.role == "elder"
+
+
+async def test_invite_preview_shows_target_without_consuming_it(
+    client: AsyncClient, test_settings: Settings, db_session: AsyncSession
+) -> None:
+    elder_access, _ = await _create_elder(client, test_settings, 9501, "PREV-01")
+    created = await client.post(
+        "/auth/invites/student",
+        json={"subgroup_number": 2},
+        headers={"Authorization": f"Bearer {elder_access}"},
+    )
+
+    preview = await client.post(
+        "/auth/invites/preview", json={"token": created.json()["token"]}
+    )
+
+    assert preview.status_code == 200
+    body = preview.json()
+    assert body["group_name"] == "PREV-01"
+    assert body["group_id"] == created.json()["group_id"]
+    assert body["subgroup_number"] == 2
+    assert body["role"] == "student"
+    assert body["expires_at"]
+
+    invite = await db_session.get(InviteToken, created.json()["id"])
+    assert invite is not None
+    await db_session.refresh(invite)
+    assert invite.activations_count == 0
+
+
+async def test_invite_preview_rejects_expired_link(
+    client: AsyncClient, test_settings: Settings, db_session: AsyncSession
+) -> None:
+    elder_access, _ = await _create_elder(client, test_settings, 9502, "PREV-02")
+    created = await client.post(
+        "/auth/invites/student",
+        json={"subgroup_number": 1},
+        headers={"Authorization": f"Bearer {elder_access}"},
+    )
+    invite = await db_session.get(InviteToken, created.json()["id"])
+    assert invite is not None
+    invite.expires_at = datetime.now(UTC) - timedelta(minutes=1)
+    await db_session.commit()
+
+    preview = await client.post(
+        "/auth/invites/preview", json={"token": created.json()["token"]}
+    )
+
+    assert preview.status_code == 400
+    assert "истёк" in preview.json()["detail"].lower()
+
+
+async def test_invite_preview_rejects_revoked_link(
+    client: AsyncClient, test_settings: Settings, db_session: AsyncSession
+) -> None:
+    elder_access, _ = await _create_elder(client, test_settings, 9503, "PREV-03")
+    created = await client.post(
+        "/auth/invites/student",
+        json={"subgroup_number": 1},
+        headers={"Authorization": f"Bearer {elder_access}"},
+    )
+    invite = await db_session.get(InviteToken, created.json()["id"])
+    assert invite is not None
+    invite.is_revoked = True
+    await db_session.commit()
+
+    preview = await client.post(
+        "/auth/invites/preview", json={"token": created.json()["token"]}
+    )
+
+    assert preview.status_code == 400
+
+
+async def test_invite_preview_rejects_soft_deleted_group(
+    client: AsyncClient, test_settings: Settings, db_session: AsyncSession
+) -> None:
+    elder_access, _ = await _create_elder(client, test_settings, 9504, "PREV-DEL")
+    created = await client.post(
+        "/auth/invites/student",
+        json={"subgroup_number": 1},
+        headers={"Authorization": f"Bearer {elder_access}"},
+    )
+    group = (
+        await db_session.execute(select(Group).where(Group.name == "PREV-DEL"))
+    ).scalar_one()
+    group.deleted_at = datetime.now(UTC)
+    await db_session.commit()
+
+    preview = await client.post(
+        "/auth/invites/preview", json={"token": created.json()["token"]}
+    )
+
+    assert preview.status_code == 400
+    assert "больше не существует" in preview.json()["detail"]
+
+
+async def test_invite_join_rejects_soft_deleted_group(
+    client: AsyncClient, test_settings: Settings, db_session: AsyncSession
+) -> None:
+    elder_access, _ = await _create_elder(client, test_settings, 9505, "JOIN-DEL")
+    created = await client.post(
+        "/auth/invites/student",
+        json={"subgroup_number": 1},
+        headers={"Authorization": f"Bearer {elder_access}"},
+    )
+    group = (
+        await db_session.execute(select(Group).where(Group.name == "JOIN-DEL"))
+    ).scalar_one()
+    group.deleted_at = datetime.now(UTC)
+    await db_session.commit()
+
+    student_login = await client.post(
+        "/auth/telegram/widget",
+        json=make_widget_auth_data(
+            telegram_id=9506, bot_token=test_settings.telegram_bot_token
+        ),
+    )
+    joined = await client.post(
+        "/auth/invites/join",
+        json={"token": created.json()["token"]},
+        headers={"Authorization": f"Bearer {student_login.json()['access_token']}"},
+    )
+
+    assert joined.status_code == 400
+    assert "больше не существует" in joined.json()["detail"]
+
+
+async def test_helper_invite_allows_user_from_different_group(
+    client: AsyncClient, test_settings: Settings
+) -> None:
+    elder1_access, _ = await _create_elder(client, test_settings, 9507, "GRP-A")
+    elder2_access, _ = await _create_elder(client, test_settings, 9508, "GRP-B")
+
+    student_invite = await client.post(
+        "/auth/invites/student",
+        json={"subgroup_number": 1},
+        headers={"Authorization": f"Bearer {elder1_access}"},
+    )
+    student_login = await client.post(
+        "/auth/telegram/widget",
+        json=make_widget_auth_data(
+            telegram_id=9509,
+            bot_token=test_settings.telegram_bot_token,
+            invite_token=student_invite.json()["token"],
+        ),
+    )
+    student_token = student_login.json()["access_token"]
+
+    helper_invite = await client.post(
+        "/auth/invites/role",
+        json={"role": "helper"},
+        headers={"Authorization": f"Bearer {elder2_access}"},
+    )
+
+    joined = await client.post(
+        "/auth/invites/join",
+        json={"token": helper_invite.json()["token"]},
+        headers={"Authorization": f"Bearer {student_token}"},
+    )
+
+    assert joined.status_code == 200

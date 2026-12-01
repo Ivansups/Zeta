@@ -69,6 +69,8 @@ class Settings(BaseSettings):
             insecure.append("TELEGRAM_BOT_TOKEN")
         if not (self.internal_api_secret or "").strip():
             insecure.append("INTERNAL_API_SECRET")
+        if self.dev_login_enabled:
+            insecure.append("DEV_LOGIN_ENABLED must be False")
 
         if insecure:
             msg = "Production requires secure values for: " + ", ".join(insecure)

@@ -30,6 +30,52 @@ type TelegramWebAppAuthResponse = {
 
 const SWIPE_THRESHOLD_PX = 48;
 
+function cleanToken(token: string | null | undefined): string | null {
+  if (!token) return null;
+  const trimmed = token.trim();
+  const withoutPrefix = trimmed.startsWith("invite_")
+    ? trimmed.slice("invite_".length)
+    : trimmed;
+  try {
+    return decodeURIComponent(withoutPrefix).trim() || null;
+  } catch {
+    return withoutPrefix.trim() || null;
+  }
+}
+
+export function readInviteToken(): string | null {
+  if (typeof window !== "undefined") {
+    const searchParams = new URLSearchParams(window.location.search);
+    const fromSearch =
+      searchParams.get("tgWebAppStartParam") ??
+      searchParams.get("invite") ??
+      searchParams.get("token");
+    if (fromSearch) {
+      const cleaned = cleanToken(fromSearch);
+      if (cleaned) return cleaned;
+    }
+
+    if (window.location.hash) {
+      const hashStr = window.location.hash.replace(/^#/, "");
+      const queryPart = hashStr.includes("?")
+        ? hashStr.slice(hashStr.indexOf("?") + 1)
+        : hashStr;
+      const hashParams = new URLSearchParams(queryPart);
+      const fromHash =
+        hashParams.get("tgWebAppStartParam") ??
+        hashParams.get("invite") ??
+        hashParams.get("token");
+      if (fromHash) {
+        const cleaned = cleanToken(fromHash);
+        if (cleaned) return cleaned;
+      }
+    }
+  }
+
+  const startParam = getTelegramWebApp()?.initDataUnsafe?.start_param;
+  return cleanToken(startParam);
+}
+
 function isoDate(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
@@ -104,6 +150,7 @@ export function TelegramMiniApp(): React.JSX.Element {
   const [userName, setUserName] = useState("Студент");
   const [errorMessage, setErrorMessage] = useState("");
   const [initData, setInitData] = useState<string | null>(null);
+  const [inviteNotice, setInviteNotice] = useState("");
   const [dayIndex, setDayIndex] = useState(DEFAULT_DAY_INDEX);
   const [realLessons, setRealLessons] = useState<Lesson[]>([]);
   const [unboundHomeworks, setUnboundHomeworks] = useState<ApiHomework[]>([]);
@@ -140,17 +187,46 @@ export function TelegramMiniApp(): React.JSX.Element {
     [],
   );
 
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   const authenticate = useCallback(
     async (rawInitData: string): Promise<void> => {
       setStatus("authenticating");
       setErrorMessage("");
 
       try {
-        const response = await fetch("/api/auth/telegram/webapp", {
+        const inviteToken = readInviteToken();
+        let response = await fetch("/api/auth/telegram/webapp", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ init_data: rawInitData }),
+          body: JSON.stringify({
+            init_data: rawInitData,
+            ...(inviteToken ? { invite_token: inviteToken } : {}),
+          }),
         });
+
+        if (!isMountedRef.current) return;
+
+        let inviteFailedMessage: string | null = null;
+        if (!response.ok && inviteToken) {
+          const errorData = (await response.json().catch(() => ({}))) as {
+            detail?: string;
+          };
+          inviteFailedMessage = errorData.detail || "Не удалось применить приглашение";
+
+          response = await fetch("/api/auth/telegram/webapp", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ init_data: rawInitData }),
+          });
+          if (!isMountedRef.current) return;
+        }
 
         if (!response.ok) {
           const errorData = (await response.json().catch(() => ({}))) as {
@@ -162,10 +238,27 @@ export function TelegramMiniApp(): React.JSX.Element {
         }
 
         const data = (await response.json()) as TelegramWebAppAuthResponse;
+        if (!isMountedRef.current) return;
         setUserName(data.user?.display_name || "Студент");
         setStatus("ready");
+
+        if (inviteFailedMessage) {
+          setInviteNotice(`Приглашение не применено: ${inviteFailedMessage}`);
+        } else if (inviteToken) {
+          const me = await api.getMe().catch(() => null);
+          if (!isMountedRef.current) return;
+          const groupName = me?.group_name;
+          const subgroup = me?.subgroup_number ?? data.user?.subgroup_number;
+          setInviteNotice(
+            `Вы вступили в группу${groupName ? ` «${groupName}»` : ""}${
+              subgroup ? `, подгруппа ${subgroup}` : ""
+            }.`,
+          );
+        }
+
         await loadLessons(data.user?.group_id, data.user?.subgroup_number);
       } catch (error: unknown) {
+        if (!isMountedRef.current) return;
         setErrorMessage(
           error instanceof Error ? error.message : "Ошибка авторизации через Telegram",
         );
@@ -198,7 +291,9 @@ export function TelegramMiniApp(): React.JSX.Element {
 
       const webApp = getTelegramWebApp();
 
-      if (!webApp) {
+      // The SDK is loaded on every route and reports `platform: "unknown"`
+      // when the page was not opened from Telegram.
+      if (!webApp || webApp.platform === "unknown") {
         setErrorMessage(
           "Откройте Zeta внутри Telegram — Mini App авторизуется автоматически.",
         );
@@ -309,6 +404,43 @@ export function TelegramMiniApp(): React.JSX.Element {
         </div>
         <span className="tg-app-user">{userName}</span>
       </header>
+
+      {inviteNotice ? (
+        <div
+          role="status"
+          style={{
+            margin: "0 16px 12px",
+            padding: "10px 12px",
+            borderRadius: "10px",
+            background: "var(--accent-green-soft, #ecfdf5)",
+            color: "var(--accent-green, #047857)",
+            fontSize: "14px",
+            fontWeight: 500,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "8px",
+          }}
+        >
+          <span>{inviteNotice}</span>
+          <button
+            type="button"
+            onClick={() => setInviteNotice("")}
+            aria-label="Закрыть уведомление"
+            style={{
+              background: "none",
+              border: "none",
+              cursor: "pointer",
+              color: "inherit",
+              padding: "2px 6px",
+              fontSize: "16px",
+              lineHeight: 1,
+            }}
+          >
+            ✕
+          </button>
+        </div>
+      ) : null}
 
       <main className="tg-app-main">
         <div className="tg-app-days" role="group" aria-label="Дни недели">

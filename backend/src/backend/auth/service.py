@@ -161,6 +161,21 @@ class AuthService:
         invite = await self._get_invite(raw_invite_token)
         return self._require_usable_invite(invite, datetime.now(UTC))
 
+    async def preview_invite(
+        self, raw_invite_token: str
+    ) -> tuple[InviteToken, str | None]:
+        """Describe an invite without consuming it or touching the user."""
+        invite = self._require_usable_invite(
+            await self._get_invite(raw_invite_token), datetime.now(UTC)
+        )
+        group_name = invite.group_name
+        if invite.group_id is not None:
+            group = await self.session.get(Group, invite.group_id)
+            if group is None or group.deleted_at is not None:
+                raise ValueError("Группа этого приглашения больше не существует")
+            group_name = group.name
+        return invite, group_name
+
     def _sync_bootstrap_admin(self, user: User, telegram_id: int) -> None:
         """Grant the admin role to listed IDs and revoke it when delisted."""
         is_listed = telegram_id in self._bootstrap_admin_ids()
@@ -197,8 +212,19 @@ class AuthService:
                 )
             )
 
-    async def _apply_invite(self, user: User, raw_invite_token: str) -> None:
-        """Validate and apply an invite token to a user."""
+    async def _apply_invite(
+        self,
+        user: User,
+        raw_invite_token: str,
+        *,
+        reject_existing_elder: bool = False,
+    ) -> None:
+        """Validate and apply an invite token to a user.
+
+        An elder who follows their own group link keeps the elder role: a
+        student invite must never leave the group without an elder. The web
+        join endpoint reports this as an error instead of silently ignoring it.
+        """
         invite = self._require_usable_invite(
             await self._get_invite(raw_invite_token, for_update=True),
             datetime.now(UTC),
@@ -216,8 +242,34 @@ class AuthService:
                 self.session.add(group)
                 await self.session.flush()
             target_group_id = group.id
+        elif target_group_id is not None:
+            group = await self.session.get(Group, target_group_id)
+            if group is None or group.deleted_at is not None:
+                raise ValueError("Группа этого приглашения больше не существует")
+
+        if user.group_id == target_group_id and user.role == RoleEnum.ELDER.value:
+            if reject_existing_elder:
+                raise ValueError("Вы уже являетесь старостой этой группы")
+            return
 
         if user.group_id is not None and user.group_id != target_group_id:
+            if invite.role == RoleEnum.HELPER.value and target_group_id is not None:
+                existing_stmt = select(GroupHelper).where(
+                    GroupHelper.group_id == target_group_id,
+                    GroupHelper.user_id == user.id,
+                )
+                existing = (
+                    await self.session.execute(existing_stmt)
+                ).scalar_one_or_none()
+                if not existing:
+                    self.session.add(
+                        GroupHelper(group_id=target_group_id, user_id=user.id)
+                    )
+                user.token_version += 1
+                invite.activations_count += 1
+                if invite.is_single_use:
+                    invite.is_revoked = True
+                return
             raise ValueError(
                 "Вы уже состоите в другой группе. Сначала покиньте текущую группу."
             )
@@ -238,7 +290,7 @@ class AuthService:
 
     async def apply_invite_to_user(self, user: User, raw_invite_token: str) -> User:
         """Apply an invite to an already authenticated user and commit."""
-        await self._apply_invite(user, raw_invite_token)
+        await self._apply_invite(user, raw_invite_token, reject_existing_elder=True)
         audit = AuditLog(
             user_id=user.id,
             event="INVITE_APPLIED",
