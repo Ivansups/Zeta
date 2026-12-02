@@ -413,4 +413,74 @@ describe("ScheduleExcelModal", () => {
       );
     });
   });
+
+  it("defaults to the first loaded group when profile has none and keeps manual pairs aligned", async () => {
+    const user = userEvent.setup();
+    mockedApi.listAdminGroups.mockResolvedValue([
+      { id: "group-a", name: "ИБ 11", created_at: "2026-09-01", helpers: [], students_count: 0 },
+      { id: "group-b", name: "12 группа", created_at: "2026-09-01", helpers: [], students_count: 0 },
+    ]);
+    mockedApi.parseScheduleWorkbook.mockResolvedValue({
+      lessons: [],
+      unresolved_cells: [
+        {
+          raw_text: "Спецкурс / проф. Смирнов",
+          course: 1,
+          group: "11 группа",
+          day_of_week: "Понедельник",
+          pair_number: 2,
+          start_time: "10:15",
+          end_time: "11:50",
+          week_parity: "numerator",
+        },
+      ],
+      total_cells_processed: 1,
+      regex_parsed_count: 0,
+      llm_parsed_count: 0,
+      unresolved_count: 1,
+    });
+    mockedApi.importScheduleWorkbook.mockResolvedValue({
+      groups_processed: 1,
+      pairs_saved: 0,
+    });
+    mockedApi.createSchedulePair.mockResolvedValue(apiPair({ id: "mock-pair" }));
+
+    render(
+      <ScheduleExcelModal
+        open={true}
+        onClose={onClose}
+        onImportComplete={onImportComplete}
+      />,
+    );
+
+    const targetSelect = await screen.findByLabelText("Группа платформы");
+    expect(targetSelect).toHaveValue("group-a");
+
+    await user.selectOptions(targetSelect, "group-b");
+    uploadFile();
+
+    expect(await screen.findByLabelText("Группа")).toHaveValue("12 группа");
+    expect(screen.queryByText(/нет в файле/i)).not.toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Разобрать выбранную группу" }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: /Добавить в расписание/i }),
+    );
+    await user.selectOptions(targetSelect, "group-a");
+    await user.click(
+      screen.getByRole("button", { name: "Сохранить в расписание группы" }),
+    );
+
+    await waitFor(() => {
+      expect(mockedApi.importScheduleWorkbook).toHaveBeenCalledWith(
+        expect.any(File),
+        expect.objectContaining({ target_group_id: "group-a" }),
+      );
+      expect(mockedApi.createSchedulePair).toHaveBeenCalledWith(
+        expect.objectContaining({ group_id: "group-a" }),
+      );
+    });
+  });
 });

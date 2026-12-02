@@ -284,4 +284,72 @@ describe("HomeworkEditor", () => {
     expect(await screen.findByText("Нет прав на сохранение")).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
   });
+
+  it("closes only the Select listbox on Escape without closing the modal", async () => {
+    const user = userEvent.setup();
+    const onClose = jest.fn();
+
+    render(
+      <HomeworkEditor open lessons={testLessons} onClose={onClose} onSave={jest.fn()} />,
+    );
+
+    await user.click(screen.getByRole("combobox", { name: "Пара" }));
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("disables the parse button while assistant parsing is pending", async () => {
+    const user = userEvent.setup();
+    let resolveParse: ((value: {
+      subject: string;
+      description: string;
+      deadline: string;
+      subgroup: null;
+    }) => void) | undefined;
+    const onParse = jest.fn(
+      () =>
+        new Promise<{
+          subject: string;
+          description: string;
+          deadline: string;
+          subgroup: null;
+        }>((resolve) => {
+          resolveParse = resolve;
+        }),
+    );
+
+    render(
+      <HomeworkEditor
+        open
+        lessons={testLessons}
+        initialMode="assistant"
+        onClose={jest.fn()}
+        onSave={jest.fn()}
+        onParse={onParse}
+      />,
+    );
+
+    await user.type(
+      screen.getByLabelText("Текст для разбора"),
+      "по матану решить номера 12–18",
+    );
+    const parseButton = screen.getByRole("button", { name: /Разобрать текст/i });
+    await user.click(parseButton);
+
+    expect(parseButton).toBeDisabled();
+    expect(onParse).toHaveBeenCalledTimes(1);
+
+    resolveParse?.({
+      subject: "Математический анализ",
+      description: "решить номера 12–18",
+      deadline: "2026-10-15T23:59:00Z",
+      subgroup: null,
+    });
+    expect(
+      await screen.findByRole("heading", { name: "Предпросмотр черновика" }),
+    ).toBeInTheDocument();
+  });
 });

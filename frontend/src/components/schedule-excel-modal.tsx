@@ -141,22 +141,26 @@ export function ScheduleExcelModal({
     setSelectedFile(null);
     setInspection(null);
     setSelection(null);
-    setParseResult(null);
-    setUnresolvedList([]);
-    setManuallyResolved([]);
+    resetParsedState();
     setError("");
     setFileNotice("");
     setTargetGroupId("");
     onClose();
   }
 
-  const targetGroup = targetGroupId || groupId || "";
+  const ownGroupName =
+    loadedGroups.find((group) => group.id === groupId)?.name ||
+    groupName ||
+    "Моя группа";
   const targetOptions: GroupOption[] = groupId
     ? [
-        { id: groupId, name: groupName ?? "Моя группа" },
+        { id: groupId, name: ownGroupName },
         ...loadedGroups.filter((group) => group.id !== groupId),
       ]
     : loadedGroups;
+  const targetGroup = targetGroupId || groupId || targetOptions[0]?.id || "";
+  const activeGroupName =
+    targetOptions.find((group) => group.id === targetGroup)?.name ?? groupName;
   const sheet = inspection?.sheets.find((item) => item.name === selection?.sheet);
   const courses = [
     ...new Set((sheet?.groups ?? []).map((group) => group.course)),
@@ -191,6 +195,7 @@ export function ScheduleExcelModal({
 
     setSelectedFile(file);
     setError("");
+    setFileNotice("");
     setInspection(null);
     setSelection(null);
     resetParsedState();
@@ -198,7 +203,7 @@ export function ScheduleExcelModal({
 
     try {
       const result = await api.inspectScheduleWorkbook(file);
-      const picked = pickDefaultSelection(result, groupName);
+      const picked = pickDefaultSelection(result, activeGroupName);
       if (!picked) {
         setError("В файле не найдены листы расписания с группами");
         setSelectedFile(null);
@@ -206,7 +211,7 @@ export function ScheduleExcelModal({
       }
       setInspection(result);
       setSelection(picked);
-      setFileNotice(fileGroupNotice(result, picked, groupName));
+      setFileNotice(fileGroupNotice(result, picked, activeGroupName));
     } catch (err: unknown) {
       setError(
         err instanceof Error ? err.message : "Не удалось прочитать шапку файла",
@@ -274,6 +279,7 @@ export function ScheduleExcelModal({
     setSelectedFile(null);
     setInspection(null);
     setSelection(null);
+    setError("");
     setFileNotice("");
     resetParsedState();
   }
@@ -301,7 +307,7 @@ export function ScheduleExcelModal({
       const failed: string[] = [];
       for (const pair of manuallyResolved) {
         try {
-          await api.createSchedulePair(pair);
+          await api.createSchedulePair({ ...pair, group_id: targetGroup });
         } catch {
           failed.push(pair.subject);
         }

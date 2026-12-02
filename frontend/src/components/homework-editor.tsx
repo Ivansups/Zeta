@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeft, Sparkles, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { Modal } from "@/components/ui/modal";
 import { Select } from "@/components/ui/select";
@@ -38,6 +38,7 @@ function HomeworkEditorForm({
   const [mode, setMode] = useState<"form" | "assistant">(initialMode);
   const [assistantStage, setAssistantStage] = useState<"input" | "preview">("input");
   const [assistantPrompt, setAssistantPrompt] = useState("");
+  const [parsing, setParsing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [submitError, setSubmitError] = useState("");
@@ -60,16 +61,6 @@ function HomeworkEditorForm({
   }>({});
 
   const selectedLesson = lessons.find((lesson) => lesson.id === lessonId) ?? lessons[0];
-
-  useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent): void {
-      if (event.key === "Escape") {
-        onClose();
-      }
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
 
   function resetAndClose(): void {
     setMode("form");
@@ -104,6 +95,7 @@ function HomeworkEditorForm({
       return;
     }
 
+    setParsing(true);
     setSubmitError("");
     try {
       const parsed = await onParse(assistantPrompt);
@@ -127,6 +119,8 @@ function HomeworkEditorForm({
         assistantPrompt:
           error instanceof Error ? error.message : "Не удалось разобрать текст",
       });
+    } finally {
+      setParsing(false);
     }
   }
 
@@ -251,7 +245,7 @@ function HomeworkEditorForm({
               </button>
             )}
           </div>
-          <button className="button button-primary" type="submit" form="homework-form" disabled={saving}>
+          <button className="button button-primary" type="submit" form="homework-form" disabled={saving || parsing}>
             {mode === "assistant"
               ? assistantStage === "input"
                 ? "Разобрать текст"
