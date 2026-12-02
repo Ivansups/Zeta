@@ -1,8 +1,12 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Suspense } from "react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 
 import { api } from "@/lib/api";
 import { apiUser } from "@/lib/test-fixtures";
+import { resolveTheme } from "@/lib/theme";
 
 import SettingsPage from "./page";
 
@@ -241,5 +245,46 @@ describe("SettingsPage - Group Settings", () => {
     await screen.findByText("ИУ5-11Б");
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(screen.getByRole("button", { name: "Тёмная тема" })).toHaveClass("is-active");
+  });
+
+  it("prefers localStorage over stale DOM data-theme attribute in resolveTheme", () => {
+    window.localStorage.setItem("zeta-theme", "dark");
+    document.documentElement.dataset.theme = "light";
+
+    expect(resolveTheme()).toBe("dark");
+  });
+
+  it("keeps dark theme intact during SSR hydration inside Suspense", async () => {
+    window.localStorage.setItem("zeta-theme", "dark");
+    document.documentElement.dataset.theme = "dark";
+
+    const ssrHtml = renderToString(
+      <Suspense fallback={<div>loading</div>}>
+        <SettingsPage />
+      </Suspense>,
+    );
+    const container = document.createElement("div");
+    container.innerHTML = ssrHtml;
+    document.body.appendChild(container);
+
+    let root: ReturnType<typeof hydrateRoot> | undefined;
+    try {
+      await act(async () => {
+        root = hydrateRoot(
+          container,
+          <Suspense fallback={<div>loading</div>}>
+            <SettingsPage />
+          </Suspense>,
+        );
+      });
+
+      expect(document.documentElement.dataset.theme).toBe("dark");
+      expect(screen.getByRole("button", { name: "Тёмная тема" })).toHaveClass("is-active");
+    } finally {
+      await act(async () => {
+        root?.unmount();
+      });
+      container.remove();
+    }
   });
 });
