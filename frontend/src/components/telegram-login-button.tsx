@@ -34,6 +34,7 @@ export function TelegramLoginButton({
   requestAccess = "write",
 }: TelegramLoginButtonProps): React.JSX.Element {
   const containerRef = useRef<HTMLDivElement>(null);
+  const onAuthRef = useRef(onAuth);
   const isConfigured = Boolean(
     botUsername &&
       botUsername.trim() !== "" &&
@@ -41,8 +42,14 @@ export function TelegramLoginButton({
   );
 
   useEffect(() => {
+    onAuthRef.current = onAuth;
+  }, [onAuth]);
+
+  // Recreating the widget script tears down the iframe the Telegram popup
+  // talks to, so the callback must not be an effect dependency.
+  useEffect(() => {
     window.onTelegramAuth = (user: TelegramUser) => {
-      onAuth(user);
+      onAuthRef.current(user);
     };
 
     const container = containerRef.current;
@@ -69,7 +76,7 @@ export function TelegramLoginButton({
         container.innerHTML = "";
       }
     };
-  }, [botUsername, isConfigured, onAuth, size, cornerRadius, requestAccess]);
+  }, [botUsername, isConfigured, size, cornerRadius, requestAccess]);
 
   if (!isConfigured) {
     return (
