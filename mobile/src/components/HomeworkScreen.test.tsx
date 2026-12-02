@@ -35,6 +35,14 @@ const student: User = {
   role: "student",
 };
 
+const curator: User = {
+  ...elder,
+  id: "usr-curator",
+  telegramId: "curator_1",
+  firstName: "Ольга",
+  role: "curator",
+};
+
 const homework: HomeworkItem = {
   id: "hw-1",
   schedulePairId: "pair-1",
@@ -44,6 +52,7 @@ const homework: HomeworkItem = {
   deadline: "2026-12-05T23:59:00Z",
   day: "saturday",
   subgroup: 1,
+  createdById: "usr-elder",
 };
 
 describe("HomeworkScreen", () => {
@@ -52,7 +61,7 @@ describe("HomeworkScreen", () => {
     jest.mocked(api.getHomeworks).mockResolvedValue([homework]);
   });
 
-  it("shows homework management actions only to elders and helpers", async () => {
+  it("shows group edit actions to elders and personal add button to students, while curator stays read-only", async () => {
     const { rerender } = await render(
       <HomeworkScreen user={elder} subgroup={1} />,
     );
@@ -65,8 +74,128 @@ describe("HomeworkScreen", () => {
     await rerender(<HomeworkScreen user={student} subgroup={1} />);
 
     await waitFor(() => {
+      expect(screen.getByTestId("add-homework-button")).toBeTruthy();
+      expect(screen.getByText("+ Добавить задачу")).toBeTruthy();
+      expect(screen.queryByTestId("edit-homework-hw-1")).toBeNull();
+    });
+
+    await rerender(<HomeworkScreen user={curator} subgroup={1} />);
+
+    await waitFor(() => {
       expect(screen.queryByTestId("add-homework-button")).toBeNull();
       expect(screen.queryByTestId("edit-homework-hw-1")).toBeNull();
+    });
+  });
+
+  it("lets a student create a personal task through the modal", async () => {
+    jest.mocked(api.createHomework).mockResolvedValue({
+      ...homework,
+      id: "hw-personal",
+      title: "Личная цель",
+      description: "Сделать конспект",
+      deadline: null,
+      isPersonal: true,
+      createdById: "usr-student",
+    });
+
+    await render(<HomeworkScreen user={student} subgroup={1} />);
+
+    await waitFor(() => {
+      expect(screen.getByText("+ Добавить задачу")).toBeTruthy();
+    });
+
+    await fireEvent.press(screen.getByText("+ Добавить задачу"));
+    await fireEvent.changeText(screen.getByLabelText("Тема задания"), "Личная цель");
+    await fireEvent.changeText(screen.getByLabelText("Описание задания"), "Сделать конспект");
+    await fireEvent.press(screen.getByTestId("date-option-none"));
+    await fireEvent.press(screen.getByText("Сохранить"));
+
+    await waitFor(() => {
+      expect(api.createHomework).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: "Личная цель",
+          is_personal: true,
+          deadline: null,
+        }),
+      );
+    });
+  });
+
+  it("lets a student author edit their own approved group task without forcing is_personal", async () => {
+    const ownGroupHomework: HomeworkItem = {
+      ...homework,
+      id: "hw-own-group",
+      isPersonal: false,
+      status: "approved",
+      createdById: "usr-student",
+    };
+    jest.mocked(api.getHomeworks).mockResolvedValue([ownGroupHomework]);
+    jest.mocked(api.updateHomework).mockResolvedValue({
+      ...ownGroupHomework,
+      description: "Обновлённое описание",
+    });
+
+    await render(<HomeworkScreen user={student} subgroup={1} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("edit-homework-hw-own-group")).toBeTruthy();
+    });
+
+    await fireEvent.press(screen.getByTestId("edit-homework-hw-own-group"));
+    await fireEvent.changeText(screen.getByLabelText("Описание задания"), "Обновлённое описание");
+    await fireEvent.press(screen.getByText("Сохранить"));
+
+    await waitFor(() => {
+      expect(api.updateHomework).toHaveBeenCalledWith(
+        "hw-own-group",
+        expect.objectContaining({
+          description: "Обновлённое описание",
+          is_personal: false,
+          schedule_pair_id: "pair-1",
+        }),
+      );
+    });
+  });
+
+  it("displays personal, pending, and rejected badges with moderation comment (H2)", async () => {
+    jest.mocked(api.getHomeworks).mockResolvedValue([
+      {
+        ...homework,
+        id: "hw-personal",
+        title: "Личный чеклист",
+        isPersonal: true,
+        status: "approved",
+        deadline: null,
+        createdById: "usr-student",
+      },
+      {
+        ...homework,
+        id: "hw-pending",
+        title: "Предложение на проверку",
+        isPersonal: true,
+        status: "pending_approval",
+        createdById: "usr-student",
+      },
+      {
+        ...homework,
+        id: "hw-rejected",
+        title: "Отклонённое задание",
+        isPersonal: true,
+        status: "rejected",
+        moderationComment: "Дубликат другого задания",
+        createdById: "usr-student",
+      },
+    ]);
+
+    await render(<HomeworkScreen user={student} subgroup={1} />);
+
+    await waitFor(() => {
+      expect(screen.getAllByText("Личное").length).toBeGreaterThanOrEqual(1);
+      expect(screen.getByText("На модерации")).toBeTruthy();
+      expect(screen.getByText("Отклонено")).toBeTruthy();
+      expect(screen.getByText("Причина: Дубликат другого задания")).toBeTruthy();
+      expect(screen.getByText("Дедлайн: Без дедлайна")).toBeTruthy();
+      expect(screen.getByTestId("edit-homework-hw-personal")).toBeTruthy();
     });
   });
 

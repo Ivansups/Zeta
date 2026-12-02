@@ -1,15 +1,27 @@
 "use client";
 
 import { Bell, ChevronRight, LogOut, Moon, Sun, UserRound } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { GroupSettings } from "@/components/group-settings";
 import { api } from "@/lib/api";
+import {
+  applyTheme,
+  resolveTheme,
+  subscribeTheme,
+  type ThemeMode,
+} from "@/lib/theme";
+
+const getServerTheme = (): ThemeMode => "light";
 
 export function ThemeSettings(): React.JSX.Element {
-  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const theme = useSyncExternalStore(subscribeTheme, resolveTheme, getServerTheme);
   const [notifications, setNotifications] = useState(true);
   const [profile, setProfile] = useState<string | null>(null);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
 
   useEffect(() => {
     let cancelled = false;
@@ -29,9 +41,8 @@ export function ThemeSettings(): React.JSX.Element {
     };
   }, []);
 
-  function changeTheme(nextTheme: "light" | "dark"): void {
-    setTheme(nextTheme);
-    document.documentElement.dataset.theme = nextTheme;
+  function changeTheme(nextTheme: ThemeMode): void {
+    applyTheme(nextTheme);
   }
 
   return (

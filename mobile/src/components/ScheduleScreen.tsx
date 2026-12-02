@@ -44,8 +44,12 @@ export function ScheduleScreen({
     }
     setLoadError("");
 
+    const approvedGroupHomeworks = homeworks.filter(
+      (homework) =>
+        !homework.isPersonal && (!homework.status || homework.status === "approved"),
+    );
     const homeworkByPair = new Map<string, HomeworkItem>();
-    for (const homework of homeworks) {
+    for (const homework of approvedGroupHomeworks) {
       if (homework.schedulePairId) {
         homeworkByPair.set(homework.schedulePairId, homework);
       }
@@ -59,7 +63,15 @@ export function ScheduleScreen({
           : pair;
       }),
     );
-    setDaysWithHw(Array.from(new Set(homeworks.map((homework) => homework.day))));
+    setDaysWithHw(
+      Array.from(
+        new Set(
+          approvedGroupHomeworks
+            .filter((homework) => Boolean(homework.deadline))
+            .map((homework) => homework.day),
+        ),
+      ),
+    );
   }, [selectedDay, subgroup]);
 
   const runLoadData = useCallback((): void => {

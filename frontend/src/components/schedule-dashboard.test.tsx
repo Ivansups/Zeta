@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { api } from "@/lib/api";
@@ -170,6 +170,56 @@ describe("ScheduleDashboard", () => {
     );
   });
 
+  it("saves a personal task without binding it to the default lesson", async () => {
+    const user = userEvent.setup();
+
+    render(<ScheduleDashboard />);
+
+    await screen.findByRole("heading", { name: "Английский язык" });
+    await user.click(screen.getByRole("button", { name: "Добавить ДЗ" }));
+    await user.click(screen.getByLabelText("Личная задача (только для меня)"));
+    expect(screen.getByLabelText("Пара")).toBeDisabled();
+    expect(screen.getByText("Личная задача не привязывается к паре")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Описание задания"), "Прочитать конспект");
+    await user.click(screen.getByRole("button", { name: "Сохранить ДЗ" }));
+
+    await waitFor(() => expect(mockedApi.createHomework).toHaveBeenCalled());
+    const payload = mockedApi.createHomework.mock.calls[0][0];
+    expect(payload).toMatchObject({
+      description: "Прочитать конспект",
+      is_personal: true,
+    });
+    expect(payload).not.toHaveProperty("schedule_pair_id");
+  });
+
+  it("does not let a personal backlog task shadow group homework", async () => {
+    mockedApi.getHomeworks.mockResolvedValue([
+      apiHomework({
+        id: "hw-group",
+        schedule_pair_id: "22222222-2222-2222-2222-222222222222",
+        description: "Групповое задание",
+        deadline: "2026-10-01T12:00:00Z",
+      }),
+      apiHomework({
+        id: "hw-personal",
+        schedule_pair_id: null,
+        subject: "Математический анализ",
+        description: "Личная задача",
+        deadline: null,
+        is_personal: true,
+      }),
+    ]);
+
+    render(<ScheduleDashboard />);
+
+    const mathHeading = await screen.findByRole("heading", {
+      name: "Математический анализ",
+    });
+    const mathCard = mathHeading.closest("article")!;
+    expect(within(mathCard).getByText("Групповое задание")).toBeInTheDocument();
+    expect(within(mathCard).queryByText("Личная задача")).not.toBeInTheDocument();
+  });
+
   it("updates existing homework through PATCH instead of creating a duplicate", async () => {
     const user = userEvent.setup();
 
@@ -211,17 +261,46 @@ describe("ScheduleDashboard", () => {
 
     await user.click(within(mathCard).getByRole("button", { name: /Изменить/i }));
     await user.click(screen.getByRole("button", { name: "Удалить" }));
-    expect(mockedApi.deleteHomework).not.toHaveBeenCalled();
 
-    await user.click(
-      screen.getByRole("button", { name: "Удалить безвозвратно" }),
-    );
-
-    await waitFor(() => expect(mockedApi.deleteHomework).toHaveBeenCalledWith("hw-math"));
+    // Item immediately hidden/removed from card
     await waitFor(() =>
       expect(
         within(mathCard).getByText("Домашнего задания пока нет"),
       ).toBeInTheDocument(),
+    );
+
+    // Undo toast is visible with close and undo buttons
+    expect(screen.getByText(/Задание.*удалено/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Отменить" })).toBeInTheDocument();
+
+    // Closing the toast commits deletion immediately
+    await user.click(screen.getByRole("button", { name: "Закрыть" }));
+    await waitFor(() => expect(mockedApi.deleteHomework).toHaveBeenCalledWith("hw-math"));
+  });
+
+  it("allows undoing homework deletion from the undo toast", async () => {
+    const user = userEvent.setup();
+    render(<ScheduleDashboard />);
+
+    const mathHeading = await screen.findByRole("heading", {
+      name: "Математический анализ",
+    });
+    const mathCard = mathHeading.closest("article")!;
+
+    await user.click(within(mathCard).getByRole("button", { name: /Изменить/i }));
+    await user.click(screen.getByRole("button", { name: "Удалить" }));
+
+    await waitFor(() =>
+      expect(within(mathCard).getByText("Домашнего задания пока нет")).toBeInTheDocument(),
+    );
+
+    // Click "Отменить"
+    await user.click(screen.getByRole("button", { name: "Отменить" }));
+
+    // Homework is restored without calling deleteHomework
+    expect(mockedApi.deleteHomework).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(within(mathCard).getByText("Ряды")).toBeInTheDocument(),
     );
   });
 
@@ -436,11 +515,71 @@ describe("ScheduleDashboard", () => {
     });
     await user.click(deleteBtn);
 
+    const closeToast = await screen.findByRole("button", { name: "Закрыть" });
+    await user.click(closeToast);
+
     await waitFor(() => {
       expect(mockedApi.deleteSchedulePair).toHaveBeenCalledWith(
         "11111111-1111-1111-1111-111111111111",
       );
     });
+  });
+
+  it("commits two quick deletions exactly once each and clears the undo toast", async () => {
+    render(<ScheduleDashboard />);
+
+    await screen.findByRole("heading", { name: "Английский язык" });
+
+    jest.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole("button", { name: /Изменить/i }));
+      fireEvent.click(screen.getByRole("button", { name: "Удалить" }));
+      await act(async () => {});
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Удалить пару Английский язык" }),
+      );
+      await act(async () => {});
+      await act(async () => {
+        jest.advanceTimersByTime(6000);
+      });
+
+      expect(mockedApi.deleteHomework).toHaveBeenCalledTimes(1);
+      expect(mockedApi.deleteHomework).toHaveBeenCalledWith("hw-math");
+      expect(mockedApi.deleteSchedulePair).toHaveBeenCalledTimes(1);
+      expect(mockedApi.deleteSchedulePair).toHaveBeenCalledWith(
+        "11111111-1111-1111-1111-111111111111",
+      );
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("restores a deleted item and reports an error when deletion fails", async () => {
+    mockedApi.deleteHomework.mockRejectedValueOnce(new Error("Сеть недоступна"));
+
+    render(<ScheduleDashboard />);
+
+    const mathHeading = await screen.findByRole("heading", {
+      name: "Математический анализ",
+    });
+    const mathCard = mathHeading.closest("article")!;
+
+    jest.useFakeTimers();
+    try {
+      fireEvent.click(within(mathCard).getByRole("button", { name: /Изменить/i }));
+      fireEvent.click(screen.getByRole("button", { name: "Удалить" }));
+      await act(async () => {
+        jest.advanceTimersByTime(6000);
+      });
+
+      expect(mockedApi.deleteHomework).toHaveBeenCalledWith("hw-math");
+      expect(screen.getByText(/Не удалось удалить/)).toBeInTheDocument();
+      expect(within(mathCard).getByText("Ряды")).toBeInTheDocument();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("opens Excel import modal when import button is clicked", async () => {
@@ -455,5 +594,47 @@ describe("ScheduleDashboard", () => {
     await user.click(importBtn);
 
     expect(await screen.findByText("Загрузка из Excel (.xlsx)")).toBeInTheDocument();
+  });
+
+  it("lets students open personal task creation from the schedule header", async () => {
+    const user = userEvent.setup();
+    mockedApi.getMe.mockResolvedValue(
+      apiUser({ id: "me", role: "student", subgroup_number: 1 }),
+    );
+    mockedApi.createHomework.mockResolvedValue(
+      apiHomework({
+        id: "hw-student-personal",
+        title: "Личная заметка",
+        description: "Повторить лекции",
+        is_personal: true,
+        deadline: null,
+        created_by_id: "me",
+      }),
+    );
+
+    render(<ScheduleDashboard />);
+
+    const addTaskBtn = await screen.findByRole("button", { name: "Добавить задачу" });
+    await user.click(addTaskBtn);
+
+    const personalCheckbox = screen.getByLabelText("Личная задача (только для меня)");
+    expect(personalCheckbox).toBeChecked();
+    expect(personalCheckbox).toBeDisabled();
+
+    await user.click(screen.getByLabelText("Без дедлайна"));
+    await user.type(screen.getByLabelText("Описание задания"), "Повторить лекции");
+    await user.click(screen.getByRole("button", { name: "Сохранить ДЗ" }));
+
+    await waitFor(() =>
+      expect(mockedApi.createHomework).toHaveBeenCalledWith(
+        expect.objectContaining({
+          description: "Повторить лекции",
+          is_personal: true,
+          deadline: null,
+        }),
+      ),
+    );
+    const payload = mockedApi.createHomework.mock.calls[0][0];
+    expect(payload).not.toHaveProperty("schedule_pair_id");
   });
 });

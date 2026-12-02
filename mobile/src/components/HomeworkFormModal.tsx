@@ -10,7 +10,13 @@ import {
   View,
 } from "react-native";
 
-import { buildDateOptions, formatDateLabel, toDateInput, toDeadlineIso, toIsoDate } from "../lib/date";
+import {
+  buildDateOptions,
+  formatDateLabel,
+  toDateInput,
+  toDeadlineIso,
+  toIsoDate,
+} from "../lib/date";
 import { api } from "../services/api";
 import { theme } from "../theme/colors";
 import type { HomeworkItem, HomeworkPayload, SchedulePair, Subgroup } from "../types";
@@ -27,25 +33,38 @@ export interface HomeworkFormModalProps {
   pair?: SchedulePair | null;
   homework?: HomeworkItem | null;
   defaultSubgroup?: Subgroup;
+  forcePersonal?: boolean;
+  lockPersonal?: boolean;
   onClose: () => void;
   onSaved: () => void;
 }
 
+/** Modal form for creating or editing group and personal homework tasks. */
 export function HomeworkFormModal({
   pair,
   homework,
   defaultSubgroup,
+  forcePersonal = false,
+  lockPersonal = false,
   onClose,
   onSaved,
 }: HomeworkFormModalProps): React.JSX.Element {
   const initialDate = homework ? toDateInput(homework.deadline) : toIsoDate(new Date());
+  const [noDeadline, setNoDeadline] = useState(
+    Boolean(homework && initialDate === null),
+  );
+  const [deadlineDate, setDeadlineDate] = useState(
+    initialDate ?? toIsoDate(new Date()),
+  );
+  const [isPersonal, setIsPersonal] = useState(
+    Boolean(forcePersonal || homework?.isPersonal),
+  );
   const [title, setTitle] = useState(homework?.title ?? "");
   const [description, setDescription] = useState(homework?.description ?? "");
   const [subject, setSubject] = useState(homework?.subject ?? pair?.subject ?? "");
-  const [deadlineDate, setDeadlineDate] = useState(initialDate);
   const [dateOptions] = useState<string[]>(() => {
     const options = buildDateOptions(new Date(), DATE_OPTIONS_COUNT);
-    if (!options.includes(initialDate)) {
+    if (initialDate && !options.includes(initialDate)) {
       options.unshift(initialDate);
     }
     return options;
@@ -71,13 +90,17 @@ export function HomeworkFormModal({
       return;
     }
 
+    const effectivePersonal = forcePersonal || isPersonal;
     const payload: HomeworkPayload = {
       title: title.trim(),
       description: description.trim(),
-      deadline: toDeadlineIso(deadlineDate),
+      deadline: noDeadline ? null : toDeadlineIso(deadlineDate),
       subgroup,
       subject: subject.trim() || undefined,
-      schedule_pair_id: pair?.id ?? homework?.schedulePairId,
+      schedule_pair_id: effectivePersonal
+        ? undefined
+        : pair?.id ?? homework?.schedulePairId,
+      is_personal: effectivePersonal,
     };
 
     setSaving(true);
@@ -131,11 +154,29 @@ export function HomeworkFormModal({
       <View style={styles.backdrop}>
         <View style={styles.sheet} testID="homework-form-modal">
           <Text style={styles.eyebrow}>
-            {homework ? "Редактирование" : "Новое задание"}
+            {homework
+              ? "Редактирование"
+              : forcePersonal || isPersonal
+                ? "Личная задача"
+                : "Новое задание"}
           </Text>
           <Text style={styles.title}>{pair?.subject || subject || "Домашнее задание"}</Text>
 
           <ScrollView contentContainerStyle={styles.form}>
+            {!forcePersonal && !lockPersonal && !pair ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Личная задача (только для меня)"
+                accessibilityState={{ selected: isPersonal }}
+                onPress={() => setIsPersonal((prev) => !prev)}
+                style={[styles.chip, isPersonal && styles.chipSelected]}
+              >
+                <Text style={[styles.chipText, isPersonal && styles.chipTextSelected]}>
+                  Личная задача (только для меня)
+                </Text>
+              </Pressable>
+            ) : null}
+
             <Text style={styles.label}>Предмет</Text>
             <TextInput
               accessibilityLabel="Предмет"
@@ -216,8 +257,20 @@ export function HomeworkFormModal({
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.chipRow}
             >
+              <Pressable
+                testID="date-option-none"
+                accessibilityRole="button"
+                accessibilityLabel="Без дедлайна"
+                accessibilityState={{ selected: noDeadline }}
+                onPress={() => setNoDeadline(true)}
+                style={[styles.chip, noDeadline && styles.chipSelected]}
+              >
+                <Text style={[styles.chipText, noDeadline && styles.chipTextSelected]}>
+                  Без дедлайна
+                </Text>
+              </Pressable>
               {dateOptions.map((option) => {
-                const selected = option === deadlineDate;
+                const selected = !noDeadline && option === deadlineDate;
                 return (
                   <Pressable
                     key={option}
@@ -225,7 +278,10 @@ export function HomeworkFormModal({
                     accessibilityRole="button"
                     accessibilityLabel={formatDateLabel(option)}
                     accessibilityState={{ selected }}
-                    onPress={() => setDeadlineDate(option)}
+                    onPress={() => {
+                      setNoDeadline(false);
+                      setDeadlineDate(option);
+                    }}
                     style={[styles.chip, selected && styles.chipSelected]}
                   >
                     <Text style={[styles.chipText, selected && styles.chipTextSelected]}>

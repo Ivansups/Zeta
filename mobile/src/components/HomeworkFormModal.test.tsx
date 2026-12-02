@@ -136,6 +136,89 @@ describe("HomeworkFormModal", () => {
     expect(onSaved).toHaveBeenCalledTimes(1);
   });
 
+  it("preserves null deadline when editing a backlog task without deadline (C1)", async () => {
+    const backlogHomework: HomeworkItem = {
+      ...homework,
+      id: "hw-backlog",
+      deadline: null,
+      schedulePairId: undefined,
+    };
+    jest.mocked(api.updateHomework).mockResolvedValue(backlogHomework);
+
+    const onSaved = jest.fn();
+    await render(
+      <HomeworkFormModal
+        homework={backlogHomework}
+        onClose={jest.fn()}
+        onSaved={onSaved}
+      />,
+    );
+
+    await fireEvent.press(screen.getByText("Сохранить"));
+
+    await waitFor(() => {
+      expect(api.updateHomework).toHaveBeenCalledWith(
+        "hw-backlog",
+        expect.objectContaining({
+          deadline: null,
+        }),
+      );
+    });
+  });
+
+  it("allows selecting no deadline when creating a task", async () => {
+    jest.mocked(api.createHomework).mockResolvedValue({ ...savedHomework, deadline: null });
+
+    await render(
+      <HomeworkFormModal
+        onClose={jest.fn()}
+        onSaved={jest.fn()}
+      />,
+    );
+
+    await fireEvent.changeText(screen.getByLabelText("Тема задания"), "Личная задача");
+    await fireEvent.changeText(screen.getByLabelText("Описание задания"), "Прочитать книгу");
+    await fireEvent.press(screen.getByTestId("date-option-none"));
+    await fireEvent.press(screen.getByText("Сохранить"));
+
+    await waitFor(() => {
+      expect(api.createHomework).toHaveBeenCalledWith(
+        expect.objectContaining({
+          deadline: null,
+        }),
+      );
+    });
+  });
+
+  it("forces is_personal without schedule_pair_id when forcePersonal is enabled", async () => {
+    jest.mocked(api.createHomework).mockResolvedValue({
+      ...savedHomework,
+      isPersonal: true,
+      schedulePairId: undefined,
+    });
+
+    await render(
+      <HomeworkFormModal
+        forcePersonal
+        onClose={jest.fn()}
+        onSaved={jest.fn()}
+      />,
+    );
+
+    await fireEvent.changeText(screen.getByLabelText("Тема задания"), "Личная заметка");
+    await fireEvent.changeText(screen.getByLabelText("Описание задания"), "Подготовить конспект");
+    await fireEvent.press(screen.getByText("Сохранить"));
+
+    await waitFor(() => {
+      expect(api.createHomework).toHaveBeenCalledWith(
+        expect.objectContaining({
+          is_personal: true,
+          schedule_pair_id: undefined,
+        }),
+      );
+    });
+  });
+
   it("deletes a homework only after confirmation", async () => {
     jest.mocked(api.deleteHomework).mockResolvedValue(undefined);
 

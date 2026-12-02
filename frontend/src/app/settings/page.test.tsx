@@ -11,6 +11,7 @@ jest.mock("@/lib/api", () => ({
     getMe: jest.fn(),
     leaveGroup: jest.fn(),
     logout: jest.fn(),
+    updateGroupSettings: jest.fn(),
   },
 }));
 
@@ -43,6 +44,8 @@ describe("SettingsPage - Group Settings", () => {
 
   afterEach(() => {
     jest.clearAllMocks();
+    window.localStorage.clear();
+    delete document.documentElement.dataset.theme;
   });
 
   it("displays group name, subgroup and role when user belongs to a group", async () => {
@@ -166,5 +169,77 @@ describe("SettingsPage - Group Settings", () => {
     await user.click(logoutButton);
 
     expect(mockedApi.logout).toHaveBeenCalledTimes(1);
+  });
+
+  it("elder can toggle group homework moderation setting", async () => {
+    const user = userEvent.setup();
+    mockedApi.getMe.mockResolvedValue(
+      apiUser({
+        id: "elder-1",
+        role: "elder",
+        group_id: "group-101",
+        group_name: "ИУ5-11Б",
+        group_require_homework_moderation: true,
+      }),
+    );
+    mockedApi.updateGroupSettings.mockResolvedValue({
+      id: "group-101",
+      name: "ИУ5-11Б",
+      require_homework_moderation: false,
+      created_at: "2026-01-01",
+    });
+
+    render(<SettingsPage />);
+
+    const toggle = await screen.findByRole("switch", {
+      name: /Модерация заданий от студентов/i,
+    });
+    expect(toggle).toHaveClass("toggle", "is-active");
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+
+    await user.click(toggle);
+
+    expect(mockedApi.updateGroupSettings).toHaveBeenCalledWith("group-101", {
+      require_homework_moderation: false,
+    });
+    expect(toggle).not.toHaveClass("is-active");
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("student does not see moderation toggle", async () => {
+    mockedApi.getMe.mockResolvedValue(
+      apiUser({
+        id: "student-1",
+        role: "student",
+        group_id: "group-101",
+        group_name: "ИУ5-11Б",
+      }),
+    );
+
+    render(<SettingsPage />);
+
+    await screen.findByText("ИУ5-11Б");
+    expect(
+      screen.queryByRole("switch", { name: /Модерация заданий от студентов/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("persists dark theme in localStorage and restores it after reload", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<SettingsPage />);
+
+    await screen.findByText("ИУ5-11Б");
+    await user.click(screen.getByRole("button", { name: "Тёмная тема" }));
+
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(window.localStorage.getItem("zeta-theme")).toBe("dark");
+
+    unmount();
+    delete document.documentElement.dataset.theme;
+
+    render(<SettingsPage />);
+    await screen.findByText("ИУ5-11Б");
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(screen.getByRole("button", { name: "Тёмная тема" })).toHaveClass("is-active");
   });
 });

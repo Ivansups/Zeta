@@ -1,4 +1,4 @@
-import { api } from "../api";
+import { api, mapApiHomeworkToItem } from "../api";
 import { tokenStorage } from "../storage";
 import { getApiBaseUrl } from "../../config";
 
@@ -156,6 +156,32 @@ describe("api client", () => {
     expect(hw).toHaveLength(1);
     expect(hw[0].title).toBe("Ряды Тейлора");
     expect(hw[0].day).toBe("monday");
+  });
+
+  it("preserves null deadline and maps personal/moderation fields (C1, H2)", () => {
+    const item = mapApiHomeworkToItem({
+      id: "hw-null",
+      group_id: null,
+      schedule_pair_id: null,
+      subgroup: null,
+      title: "Бэклог",
+      description: "Без срока",
+      subject: "Матан",
+      deadline: null,
+      is_personal: true,
+      status: "rejected",
+      moderation_comment: "Уже есть в группе",
+      is_completed: true,
+      created_by_id: "usr-1",
+      created_at: "2026-11-30T10:00:00Z",
+      updated_at: "2026-11-30T10:00:00Z",
+    });
+
+    expect(item.deadline).toBeNull();
+    expect(item.isPersonal).toBe(true);
+    expect(item.status).toBe("rejected");
+    expect(item.moderationComment).toBe("Уже есть в группе");
+    expect(item.isCompleted).toBe(true);
   });
 });
 

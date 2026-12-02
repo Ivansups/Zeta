@@ -114,6 +114,7 @@ export type ApiUser = {
   display_name?: string | null;
   username?: string | null;
   photo_url?: string | null;
+  group_require_homework_moderation?: boolean;
 };
 
 export type ApiGroup = {
@@ -121,6 +122,7 @@ export type ApiGroup = {
   name: string;
   faculty?: string | null;
   university?: string | null;
+  require_homework_moderation?: boolean;
   created_at: string;
 };
 
@@ -138,23 +140,42 @@ export type ApiGroupAdminSummary = {
 export type ApiHomeworkInput = {
   title?: string;
   description: string;
-  deadline: string;
+  deadline?: string | null;
   subject?: string;
   subgroup?: number | null;
   schedule_pair_id?: string | null;
-  group_id?: string;
+  group_id?: string | null;
+  is_personal?: boolean;
+  target_type?: string;
+  participant_ids?: string[];
+};
+
+export type ApiHomeworkParticipant = {
+  user_id: string;
+  display_name?: string | null;
+  is_submitted: boolean;
+  submitted_at?: string | null;
 };
 
 export type ApiHomework = {
   id: string;
-  group_id: string;
+  group_id?: string | null;
   group_name?: string | null;
   schedule_pair_id?: string | null;
   subgroup?: number | null;
   title: string;
   description: string;
   subject?: string | null;
-  deadline: string;
+  deadline?: string | null;
+  is_personal?: boolean;
+  status?: "approved" | "pending_approval" | "rejected" | "recalled";
+  target_type?: "all" | "subgroup" | "custom";
+  moderation_comment?: string | null;
+  approved_by_id?: string | null;
+  edited_by_id?: string | null;
+  submitted_to_group_at?: string | null;
+  is_completed?: boolean;
+  participants?: ApiHomeworkParticipant[];
   created_by_id?: string | null;
   created_at: string;
   updated_at: string;
@@ -464,6 +485,57 @@ export const api = {
     }
   },
 
+  async suggestHomework(homeworkId: string): Promise<ApiHomework> {
+    const res = await request(`/api/homework/${homeworkId}/suggest`, jsonInit("POST"));
+    return handleResponse<ApiHomework>(res);
+  },
+
+  async recallHomework(homeworkId: string): Promise<ApiHomework> {
+    const res = await request(`/api/homework/${homeworkId}/recall`, jsonInit("POST"));
+    return handleResponse<ApiHomework>(res);
+  },
+
+  async moderateHomework(
+    homeworkId: string,
+    data: {
+      action: "approve" | "reject";
+      moderation_comment?: string;
+      title?: string;
+      description?: string;
+      deadline?: string | null;
+      subgroup?: number | null;
+      subject?: string;
+      target_type?: string;
+      participant_ids?: string[];
+    },
+  ): Promise<ApiHomework> {
+    const res = await request(`/api/homework/${homeworkId}/moderate`, jsonInit("POST", data));
+    return handleResponse<ApiHomework>(res);
+  },
+
+  async updateParticipantStatus(
+    homeworkId: string,
+    userId: string,
+    isSubmitted: boolean,
+  ): Promise<ApiHomeworkParticipant> {
+    const res = await request(
+      `/api/homework/${homeworkId}/participants/${userId}/status`,
+      jsonInit("POST", { is_submitted: isSubmitted }),
+    );
+    return handleResponse<ApiHomeworkParticipant>(res);
+  },
+
+  async toggleHomeworkCompletion(
+    homeworkId: string,
+  ): Promise<{ homework_id: string; is_completed: boolean; completed_at?: string | null }> {
+    const res = await request(`/api/homework/${homeworkId}/complete`, jsonInit("POST"));
+    return handleResponse<{
+      homework_id: string;
+      is_completed: boolean;
+      completed_at?: string | null;
+    }>(res);
+  },
+
   async parseHomework(text: string): Promise<ApiHomeworkPreview> {
     const res = await request("/api/homework/parse", jsonInit("POST", { text }));
     return handleResponse<ApiHomeworkPreview>(res);
@@ -582,5 +654,21 @@ export const api = {
   async listMyHelperGroups(): Promise<ApiGroup[]> {
     const res = await request("/api/auth/users/me/helper-groups", { method: "GET" });
     return handleResponse<ApiGroup[]>(res);
+  },
+
+  async updateGroupSettings(
+    groupId: string,
+    settings: { require_homework_moderation: boolean },
+  ): Promise<ApiGroup> {
+    const res = await request(
+      `/api/auth/groups/${groupId}/settings`,
+      jsonInit("PATCH", settings),
+    );
+    return handleResponse<ApiGroup>(res);
+  },
+
+  async getGroup(groupId: string): Promise<ApiGroup> {
+    const res = await request(`/api/auth/groups/${groupId}`, { method: "GET" });
+    return handleResponse<ApiGroup>(res);
   },
 };

@@ -2,6 +2,13 @@ export type Role = "student" | "elder" | "helper" | "curator" | "admin";
 
 export type Subgroup = 1 | 2;
 
+export type HomeworkStatus =
+  | "approved"
+  | "pending_approval"
+  | "rejected"
+  | "recalled"
+  | (string & {});
+
 export interface User {
   id: string;
   telegramId: string;
@@ -27,9 +34,12 @@ export interface HomeworkItem {
   subject: string;
   title: string;
   description: string;
-  deadline: string; // Формат: "18 ноября", "20.11" или ISO
+  deadline: string | null;
   day: DayOfWeek;
   subgroup?: Subgroup; // undefined = для всей группы
+  isPersonal?: boolean;
+  status?: HomeworkStatus;
+  moderationComment?: string | null;
   isCompleted?: boolean;
   createdById?: string;
   createdAt?: string;
@@ -40,10 +50,11 @@ export interface HomeworkItem {
 export interface HomeworkPayload {
   title: string;
   description: string;
-  deadline: string;
+  deadline: string | null;
   subgroup?: Subgroup | null;
   subject?: string;
   schedule_pair_id?: string;
+  is_personal?: boolean;
 }
 
 export interface SchedulePair {
@@ -113,14 +124,18 @@ export interface ApiSchedulePair {
 
 export interface ApiHomeworkItem {
   id: string;
-  group_id: string;
+  group_id?: string | null;
   group_name?: string | null;
   schedule_pair_id?: string | null;
   subgroup?: number | null;
   title: string;
   description: string;
   subject?: string | null;
-  deadline: string;
+  deadline?: string | null;
+  is_personal?: boolean;
+  status?: string;
+  moderation_comment?: string | null;
+  is_completed?: boolean;
   created_by_id?: string | null;
   created_at: string;
   updated_at: string;

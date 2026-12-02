@@ -1014,3 +1014,61 @@ class AuthService:
             members.extend(extra_users)
 
         return members
+
+    async def is_privileged_for_group(self, user: User, group_id: uuid.UUID) -> bool:
+        """Check if user has elder, helper or admin privileges for group."""
+        if user.role == RoleEnum.ADMIN.value:
+            return True
+        if (
+            user.role in (RoleEnum.ELDER.value, RoleEnum.HELPER.value)
+            and user.group_id == group_id
+        ):
+            return True
+        elder_stmt = select(GroupElder).where(
+            GroupElder.group_id == group_id, GroupElder.user_id == user.id
+        )
+        if (await self.session.execute(elder_stmt)).scalar_one_or_none() is not None:
+            return True
+        helper_stmt = select(GroupHelper).where(
+            GroupHelper.group_id == group_id, GroupHelper.user_id == user.id
+        )
+        res = await self.session.execute(helper_stmt)
+        return res.scalar_one_or_none() is not None
+
+    async def get_group(self, actor: User, group_id: uuid.UUID) -> Group:
+        """Retrieve group details."""
+        group = await self._require_active_group(group_id)
+        if (
+            actor.role != RoleEnum.ADMIN.value
+            and actor.group_id != group_id
+            and not await self.is_privileged_for_group(actor, group_id)
+        ):
+            raise PermissionError("Access denied to group details")
+        return group
+
+    async def update_group_settings(
+        self,
+        actor: User,
+        group_id: uuid.UUID,
+        require_homework_moderation: bool,
+    ) -> Group:
+        """Update group settings such as homework moderation requirement."""
+        group = await self._require_active_group(group_id)
+        if not await self.is_privileged_for_group(actor, group_id):
+            raise PermissionError(
+                "Only group elder, helper or admin may update group settings"
+            )
+
+        group.require_homework_moderation = require_homework_moderation
+        self.session.add(
+            AuditLog(
+                user_id=actor.id,
+                event="GROUP_SETTINGS_UPDATE",
+                details={
+                    "group_id": str(group_id),
+                    "require_homework_moderation": require_homework_moderation,
+                },
+            )
+        )
+        await self.session.commit()
+        return group
