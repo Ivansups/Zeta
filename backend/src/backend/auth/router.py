@@ -36,6 +36,7 @@ from backend.auth.schemas import (
     GroupHelperAddRequest,
     GroupHelperResponse,
     GroupResponse,
+    GroupSettingsUpdateRequest,
     InvitePreviewRequest,
     InvitePreviewResponse,
     InviteResponse,
@@ -401,6 +402,9 @@ async def get_me(
     user = (await session.execute(stmt)).scalar_one()
     response = UserResponse.model_validate(user)
     response.group_name = user.group.name if user.group else None
+    response.group_require_homework_moderation = (
+        user.group.require_homework_moderation if user.group else None
+    )
     return response
 
 
@@ -469,6 +473,51 @@ async def create_group_self_service(
             detail=str(err),
         ) from err
 
+    return GroupResponse.model_validate(group)
+
+
+@router.get("/groups/{group_id}", response_model=GroupResponse)
+async def get_group_details(
+    group_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[AuthService, Depends(get_auth_service)],
+) -> GroupResponse:
+    """Get group information and settings."""
+    try:
+        group = await service.get_group(actor=current_user, group_id=group_id)
+    except PermissionError as err:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=str(err)
+        ) from err
+    except LookupError as err:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(err)
+        ) from err
+    return GroupResponse.model_validate(group)
+
+
+@router.patch("/groups/{group_id}/settings", response_model=GroupResponse)
+async def update_group_settings(
+    group_id: uuid.UUID,
+    payload: GroupSettingsUpdateRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[AuthService, Depends(get_auth_service)],
+) -> GroupResponse:
+    """Update group settings (moderation requirements, etc.)."""
+    try:
+        group = await service.update_group_settings(
+            actor=current_user,
+            group_id=group_id,
+            require_homework_moderation=payload.require_homework_moderation,
+        )
+    except PermissionError as err:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=str(err)
+        ) from err
+    except LookupError as err:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(err)
+        ) from err
     return GroupResponse.model_validate(group)
 
 

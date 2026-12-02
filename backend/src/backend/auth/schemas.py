@@ -20,7 +20,12 @@ class UserResponse(BaseModel):
     display_name: str | None = None
     username: str | None = None
     photo_url: str | None = None
+    group_require_homework_moderation: bool | None = None
     created_at: datetime
+
+
+class GroupSettingsUpdateRequest(BaseModel):
+    require_homework_moderation: bool
 
 
 class GroupResponse(BaseModel):
@@ -30,6 +35,7 @@ class GroupResponse(BaseModel):
     name: str
     faculty: str | None = None
     university: str | None = None
+    require_homework_moderation: bool = True
     created_at: datetime
 
 

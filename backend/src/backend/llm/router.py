@@ -70,8 +70,12 @@ async def ask_llm(
 
     hw_stmt = (
         select(Homework)
-        .where(Homework.group_id == user.group_id)
-        .order_by(Homework.deadline.asc())
+        .where(
+            Homework.group_id == user.group_id,
+            Homework.is_personal.is_(False),
+            Homework.status == "approved",
+        )
+        .order_by(Homework.deadline.asc().nulls_last())
         .limit(10)
     )
     hw_res = await session.execute(hw_stmt)
