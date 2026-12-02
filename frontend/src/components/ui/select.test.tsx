@@ -71,4 +71,20 @@ describe("Select", () => {
     expect(onChange).not.toHaveBeenCalled();
     expect(screen.queryByRole("listbox")).toBeNull();
   });
+
+  it("stops Escape propagation when closing an open listbox", async () => {
+    const user = userEvent.setup();
+    const onParentKeyDown = jest.fn();
+    render(
+      <div onKeyDown={onParentKeyDown}>
+        <Select label="День недели" value="monday" options={OPTIONS} onChange={onChange} />
+      </div>,
+    );
+
+    await user.click(screen.getByRole("combobox"));
+    await user.keyboard("{Escape}");
+
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(onParentKeyDown).not.toHaveBeenCalled();
+  });
 });

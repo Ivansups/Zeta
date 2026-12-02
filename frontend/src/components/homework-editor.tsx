@@ -1,8 +1,10 @@
 "use client";
 
-import { ArrowLeft, LoaderCircle, Sparkles, Trash2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ArrowLeft, Sparkles, Trash2 } from "lucide-react";
+import { useState } from "react";
 
+import { Modal } from "@/components/ui/modal";
+import { Select } from "@/components/ui/select";
 import type { ApiHomeworkPreview } from "@/lib/api";
 import type { HomeworkDraft, Lesson, Subgroup } from "@/lib/types";
 
@@ -59,16 +61,6 @@ function HomeworkEditorForm({
   }>({});
 
   const selectedLesson = lessons.find((lesson) => lesson.id === lessonId) ?? lessons[0];
-
-  useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent): void {
-      if (event.key === "Escape") {
-        onClose();
-      }
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
 
   function resetAndClose(): void {
     setMode("form");
@@ -199,40 +191,72 @@ function HomeworkEditorForm({
   }
 
   return (
-    <div className="modal-backdrop" role="presentation" onMouseDown={resetAndClose}>
-      <section
-        className="modal-sheet"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="homework-editor-title"
-        onMouseDown={(event) => event.stopPropagation()}
-      >
-        <header className="modal-header">
-          <div>
-            <p className="eyebrow">
-              {mode === "assistant"
-                ? assistantStage === "preview"
-                  ? "Распознано с Zeta AI"
-                  : "Zeta AI"
-                : isEdit
-                  ? "Редактирование"
-                  : "Новое задание"}
-            </p>
-            <h2 id="homework-editor-title">
-              {mode === "assistant"
-                ? assistantStage === "preview"
-                  ? "Предпросмотр черновика"
-                  : "Черновик с Zeta AI"
-                : isEdit
-                  ? "Редактировать ДЗ"
-                  : "Создать ДЗ"}
-            </h2>
+    <Modal
+      open
+      onClose={resetAndClose}
+      eyebrow={
+        mode === "assistant"
+          ? assistantStage === "preview"
+            ? "Распознано с Zeta AI"
+            : "Zeta AI"
+          : isEdit
+            ? "Редактирование"
+            : "Новое задание"
+      }
+      title={
+        mode === "assistant"
+          ? assistantStage === "preview"
+            ? "Предпросмотр черновика"
+            : "Черновик с Zeta AI"
+          : isEdit
+            ? "Редактировать ДЗ"
+            : "Создать ДЗ"
+      }
+      footer={
+        <div className="modal-actions-row">
+          <div style={{ display: "flex", gap: 8 }}>
+            {isEdit && onDelete ? (
+              <button
+                className="button button-danger"
+                type="button"
+                onClick={() => void handleDelete()}
+                disabled={saving}
+              >
+                <Trash2 size={16} />
+                {confirmingDelete ? "Удалить безвозвратно" : "Удалить"}
+              </button>
+            ) : null}
+            {mode === "assistant" && assistantStage === "input" ? (
+              <button className="button button-secondary" type="button" onClick={resetAndClose}>
+                Отмена
+              </button>
+            ) : mode === "assistant" && assistantStage === "preview" ? (
+              <button
+                className="button button-secondary"
+                type="button"
+                onClick={() => setAssistantStage("input")}
+              >
+                <ArrowLeft size={16} />
+                Назад к вводу
+              </button>
+            ) : (
+              <button className="button button-secondary" type="button" onClick={resetAndClose}>
+                Отмена
+              </button>
+            )}
           </div>
-          <button className="icon-button" type="button" onClick={resetAndClose} aria-label="Закрыть">
-            <X size={20} />
+          <button className="button button-primary" type="submit" form="homework-form" disabled={saving || parsing}>
+            {mode === "assistant"
+              ? assistantStage === "input"
+                ? "Разобрать текст"
+                : "Сохранить в расписание"
+              : isEdit
+                ? "Сохранить изменения"
+                : "Сохранить ДЗ"}
           </button>
-        </header>
-
+        </div>
+      }
+    >
         <div className="mode-switch" role="group" aria-label="Способ создания">
           <button
             className={mode === "form" ? "is-active" : ""}
@@ -257,7 +281,7 @@ function HomeworkEditorForm({
           </button>
         </div>
 
-        <form className="editor-form" onSubmit={handleSubmit}>
+        <form id="homework-form" className="editor-form" onSubmit={handleSubmit}>
           {mode === "assistant" && assistantStage === "input" ? (
             <>
               <div className="assistant-note">
@@ -283,21 +307,6 @@ function HomeworkEditorForm({
                   {errors.assistantPrompt}
                 </p>
               ) : null}
-
-              <div className="modal-actions">
-                <button className="button button-secondary" type="button" onClick={resetAndClose}>
-                  Отмена
-                </button>
-                <button
-                  className="button button-primary"
-                  type="button"
-                  onClick={() => void handleAssistantParse()}
-                  disabled={parsing}
-                >
-                  {parsing ? <LoaderCircle className="spin" size={16} /> : <Sparkles size={16} />}
-                  Разобрать текст
-                </button>
-              </div>
             </>
           ) : (
             <>
@@ -311,47 +320,33 @@ function HomeworkEditorForm({
                 </div>
               ) : null}
 
-              <label className="field-label" htmlFor="lesson">
-                Пара
-              </label>
-              <div className="picker-frame">
-                <div className="picker-fade picker-fade-top" />
-                <select
-                  id="lesson"
-                  value={lessonId}
-                  onChange={(event) => handleLessonChange(event.target.value)}
-                >
-                  {lessons.map((lesson) => (
-                    <option key={lesson.id} value={lesson.id}>
-                      {lesson.subject} ({lesson.kind})
-                    </option>
-                  ))}
-                </select>
-                <div className="picker-fade picker-fade-bottom" />
-              </div>
+              <span className="field-label">Пара</span>
+              <Select
+                label="Пара"
+                value={lessonId}
+                options={lessons.map((lesson) => ({
+                  value: lesson.id,
+                  label: `${lesson.subject} (${lesson.kind})`,
+                }))}
+                onChange={(value) => handleLessonChange(value)}
+              />
               <p className="picker-caption">
                 {selectedLesson
                   ? `${selectedLesson.dayLabel} · ${selectedLesson.time}–${selectedLesson.endTime}`
                   : "Нет пар для привязки задания"}
               </p>
 
-              <label className="field-label" htmlFor="subgroup">
-                Подгруппа
-              </label>
-              <div className="picker-frame mb-3">
-                <select
-                  id="subgroup"
-                  value={subgroup}
-                  onChange={(event) => {
-                    const val = event.target.value;
-                    setSubgroup(val === "all" ? "all" : (Number(val) as Subgroup));
-                  }}
-                >
-                  <option value="all">Вся группа</option>
-                  <option value="1">Подгруппа 1</option>
-                  <option value="2">Подгруппа 2</option>
-                </select>
-              </div>
+              <span className="field-label">Подгруппа</span>
+              <Select
+                label="Подгруппа"
+                value={String(subgroup)}
+                options={[
+                  { value: "all", label: "Вся группа" },
+                  { value: "1", label: "Подгруппа 1" },
+                  { value: "2", label: "Подгруппа 2" },
+                ]}
+                onChange={(value) => setSubgroup(value === "all" ? "all" : (Number(value) as Subgroup))}
+              />
 
               <label className="field-label" htmlFor="dueDate">
                 Дата сдачи
@@ -398,46 +393,10 @@ function HomeworkEditorForm({
                   {submitError}
                 </p>
               ) : null}
-
-              <div className="modal-actions">
-                {isEdit && onDelete ? (
-                  <button
-                    className="button button-danger"
-                    type="button"
-                    onClick={() => void handleDelete()}
-                    disabled={saving}
-                  >
-                    <Trash2 size={16} />
-                    {confirmingDelete ? "Удалить безвозвратно" : "Удалить"}
-                  </button>
-                ) : null}
-                {mode === "assistant" && assistantStage === "preview" ? (
-                  <button
-                    className="button button-secondary"
-                    type="button"
-                    onClick={() => setAssistantStage("input")}
-                  >
-                    <ArrowLeft size={16} />
-                    Назад к вводу
-                  </button>
-                ) : (
-                  <button className="button button-secondary" type="button" onClick={resetAndClose}>
-                    Отмена
-                  </button>
-                )}
-                <button className="button button-primary" type="submit" disabled={saving}>
-                  {mode === "assistant"
-                    ? "Сохранить в расписание"
-                    : isEdit
-                      ? "Сохранить изменения"
-                      : "Сохранить ДЗ"}
-                </button>
-              </div>
             </>
           )}
         </form>
-      </section>
-    </div>
+    </Modal>
   );
 }
 

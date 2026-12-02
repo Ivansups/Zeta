@@ -152,9 +152,10 @@ async def test_soft_deleted_group_name_can_be_reused(
     assert created.json()["id"] != str(group.id)
 
 
-async def test_import_does_not_reuse_soft_deleted_group(
+async def test_import_rejects_soft_deleted_group_as_target(
     db_session: AsyncSession,
 ) -> None:
+    """A soft-deleted group cannot receive an imported timetable."""
     service = AuthService(session=db_session, jwt_secret_key="mock_key")
     admin = User(telegram_id=995004, role=RoleEnum.ADMIN.value)
     group = Group(name=f"IMP-DEL-{uuid.uuid4().hex[:6]}")
@@ -164,7 +165,5 @@ async def test_import_does_not_reuse_soft_deleted_group(
     await service.soft_delete_group(actor=admin, group_id=group.id)
 
     storage = ScheduleStorageService(session=db_session)
-    resolved = await storage.get_or_create_group(group.name)
-
-    assert resolved.id != group.id
-    assert resolved.deleted_at is None
+    with pytest.raises(LookupError):
+        await storage.resolve_import_target(group.id, admin)

@@ -15,7 +15,6 @@ from backend.config import Settings
 from backend.db.session import default_session_factory
 from backend.homework.models import Homework
 from backend.schedule.db_models import SchedulePair
-from backend.schedule.service import ScheduleStorageService
 from backend.seed.data import (
     DEMO_ACCOUNTS,
     DEMO_ELDER_TELEGRAM_ID,
@@ -53,6 +52,20 @@ async def _find_user_by_telegram_id(
 ) -> User | None:
     """Fetch a user by Telegram ID without side effects."""
     result = await session.execute(select(User).where(User.telegram_id == telegram_id))
+    return result.scalar_one_or_none()
+
+
+async def _find_group_by_name(
+    session: AsyncSession, name: str, university: str | None
+) -> Group | None:
+    """Fetch a non-deleted group by name and university without side effects."""
+    result = await session.execute(
+        select(Group).where(
+            Group.name == name,
+            Group.university == university,
+            Group.deleted_at.is_(None),
+        )
+    )
     return result.scalar_one_or_none()
 
 
@@ -177,14 +190,15 @@ async def run_demo_seed(
         )
 
     result = DemoSeedResult()
-    storage = ScheduleStorageService(session=session)
 
     transaction_context = (
         session.begin_nested() if session.in_transaction() else session.begin()
     )
 
     async with transaction_context:
-        group = await storage.find_active_group(DEMO_GROUP_NAME, DEMO_GROUP_UNIVERSITY)
+        group = await _find_group_by_name(
+            session, DEMO_GROUP_NAME, DEMO_GROUP_UNIVERSITY
+        )
         if group is None:
             group = Group(
                 name=DEMO_GROUP_NAME,

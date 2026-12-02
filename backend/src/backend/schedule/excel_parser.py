@@ -138,8 +138,22 @@ class ScheduleExcelParser:
             }
         if (course is not None or group_name is not None) and not filtered:
             target = group_name or f"курс {course}"
+            available = sorted(
+                {
+                    meta["group"]
+                    for meta in column_meta.values()
+                    if course is None or meta["course"] == course
+                }
+            )
+            if not available:
+                available = sorted({meta["group"] for meta in column_meta.values()})
+            hint = (
+                f". В файле: {', '.join(repr(name) for name in available)}"
+                if available
+                else ""
+            )
             raise ScheduleStructureError(
-                f"Группа '{target}' не найдена на листе '{sheet_name}'"
+                f"Группа '{target}' не найдена на листе '{sheet_name}'{hint}"
             )
         return filtered
 

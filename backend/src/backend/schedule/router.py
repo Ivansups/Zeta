@@ -106,7 +106,9 @@ async def parse_schedule_workbook(
     llm_service: Annotated[LLMFallbackService, Depends(get_llm_fallback_service)],
     sheet_name: Annotated[str | None, Query(description="Schedule sheet name")] = None,
     course: Annotated[int | None, Query(description="Course number")] = None,
-    group_name: Annotated[str | None, Query(description="Group name")] = None,
+    group_name: Annotated[
+        str | None, Query(description="Group column label in the file")
+    ] = None,
 ) -> ScheduleParseResult:
     """Parse an uploaded timetable and return extracted lessons without saving."""
     workbook = await _load_workbook(file)
@@ -129,11 +131,38 @@ async def import_schedule_workbook(
     file: Annotated[UploadFile, File(description="Excel timetable (.xlsx)")],
     llm_service: Annotated[LLMFallbackService, Depends(get_llm_fallback_service)],
     session: Annotated[AsyncSession, Depends(get_session)],
-    sheet_name: Annotated[str | None, Query(description="Schedule sheet name")] = None,
-    course: Annotated[int | None, Query(description="Course number")] = None,
-    group_name: Annotated[str | None, Query(description="Group name")] = None,
+    group_name: Annotated[str, Query(description="Group column label in the file")],
+    target_group_id: Annotated[
+        uuid.UUID,
+        Query(description="Platform group that owns the imported pairs"),
+    ],
+    sheet_name: Annotated[str, Query(description="Schedule sheet name")],
+    course: Annotated[int, Query(description="Course number")],
 ) -> ScheduleImportResponse:
-    """Parse Excel timetable and transactionally save all lessons into database."""
+    """Parse an Excel timetable and save it as the target group's timetable.
+
+    The Excel header label only selects columns inside the file. The imported
+    pairs always belong to the explicitly chosen ``target_group_id``.
+    """
+    storage_service = ScheduleStorageService(session=session)
+    try:
+        target_group = await storage_service.resolve_import_target(
+            target_group_id, current_user
+        )
+    except LookupError as err:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(err),
+        ) from err
+    except PermissionError as err:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(err),
+        ) from err
+
+    # Release the pooled connection: regex and LLM parsing can take a while.
+    await session.commit()
+
     workbook = await _load_workbook(file)
 
     parser = ScheduleExcelParser(llm_service=llm_service)
@@ -147,14 +176,13 @@ async def import_schedule_workbook(
             detail=str(err),
         ) from err
 
-    storage_service = ScheduleStorageService(session=session)
     try:
-        stats = await storage_service.save_parsed_schedule(
-            parse_result.lessons, actor=current_user
+        stats = await storage_service.replace_group_schedule(
+            parse_result.lessons, group=target_group
         )
-    except PermissionError as err:
+    except LookupError as err:
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
+            status_code=status.HTTP_404_NOT_FOUND,
             detail=str(err),
         ) from err
     except ValueError as err:

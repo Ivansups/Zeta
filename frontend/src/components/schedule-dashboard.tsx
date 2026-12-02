@@ -117,6 +117,7 @@ export function ScheduleDashboard(): React.JSX.Element {
   const [homeworks, setHomeworks] = useState<ApiHomework[]>([]);
   const [groupName, setGroupName] = useState<string>("");
   const [canManage, setCanManage] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [hasGroup, setHasGroup] = useState(true);
   const [groupId, setGroupId] = useState<string | undefined>(undefined);
@@ -155,6 +156,7 @@ export function ScheduleDashboard(): React.JSX.Element {
       const scope = { group_id: user.group_id || undefined };
       setGroupId(user.group_id || undefined);
       setCanManage(canManageHomework(user));
+      setIsAdmin(user.role === "admin");
       setSubgroup(user.subgroup_number === 2 ? 2 : 1);
 
       if (!user.group_id) {
@@ -750,6 +752,7 @@ export function ScheduleDashboard(): React.JSX.Element {
         open={excelModalOpen}
         groupId={groupId}
         groupName={groupName}
+        canPickGroup={isAdmin}
         onClose={() => setExcelModalOpen(false)}
         onImportComplete={handleImportComplete}
       />

@@ -100,6 +100,10 @@ export type ApiScheduleScope = {
   group_name: string;
 };
 
+export type ApiScheduleImportScope = ApiScheduleScope & {
+  target_group_id: string;
+};
+
 export type ApiUser = {
   id: string;
   telegram_id: number;
@@ -280,15 +284,24 @@ function jsonInit(method: string, body?: unknown): RequestInit {
   };
 }
 
-function scheduleScopeQuery(scope?: ApiScheduleScope): string {
-  if (!scope) {
-    return "";
-  }
-  const query = new URLSearchParams({
+function scheduleScopeParams(scope: ApiScheduleScope): URLSearchParams {
+  return new URLSearchParams({
     sheet_name: scope.sheet_name,
     course: String(scope.course),
     group_name: scope.group_name,
   });
+}
+
+function scheduleScopeQuery(scope?: ApiScheduleScope): string {
+  if (!scope) {
+    return "";
+  }
+  return `?${scheduleScopeParams(scope).toString()}`;
+}
+
+function scheduleImportQuery(scope: ApiScheduleImportScope): string {
+  const query = scheduleScopeParams(scope);
+  query.set("target_group_id", scope.target_group_id);
   return `?${query.toString()}`;
 }
 
@@ -400,12 +413,12 @@ export const api = {
 
   async importScheduleWorkbook(
     file: File,
-    scope?: ApiScheduleScope,
+    scope: ApiScheduleImportScope,
   ): Promise<{ groups_processed: number; pairs_saved: number }> {
     const formData = new FormData();
     formData.append("file", file);
     const res = await request(
-      `/api/schedule/import${scheduleScopeQuery(scope)}`,
+      `/api/schedule/import${scheduleImportQuery(scope)}`,
       { method: "POST", body: formData },
     );
     return handleResponse<{ groups_processed: number; pairs_saved: number }>(res);
