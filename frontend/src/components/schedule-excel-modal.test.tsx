@@ -11,6 +11,7 @@ jest.mock("@/lib/api", () => ({
     parseScheduleWorkbook: jest.fn(),
     importScheduleWorkbook: jest.fn(),
     createSchedulePair: jest.fn(),
+    listAdminGroups: jest.fn(),
   },
 }));
 
@@ -46,6 +47,7 @@ describe("ScheduleExcelModal", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockedApi.inspectScheduleWorkbook.mockResolvedValue(INSPECTION);
+    mockedApi.listAdminGroups.mockResolvedValue([]);
   });
 
   function uploadFile(): void {
@@ -144,7 +146,7 @@ describe("ScheduleExcelModal", () => {
     await waitFor(() => {
       expect(mockedApi.importScheduleWorkbook).toHaveBeenCalledWith(
         expect.any(File),
-        SCOPE,
+        { ...SCOPE, target_group_id: "test-group-id" },
       );
       expect(mockedApi.createSchedulePair).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -194,6 +196,221 @@ describe("ScheduleExcelModal", () => {
         course: 2,
         group_name: "1 группа",
       });
+    });
+  });
+
+  it("warns when the platform group is absent from the file", async () => {
+    render(
+      <ScheduleExcelModal
+        open={true}
+        groupId="test-group-id"
+        groupName="ИБ 11"
+        onClose={onClose}
+        onImportComplete={onImportComplete}
+      />,
+    );
+
+    uploadFile();
+
+    expect(
+      await screen.findByText(/Группы «ИБ 11» нет в файле/i),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Группа")).toHaveValue("11 группа");
+  });
+
+  it("hides the notice once the user picks a group explicitly", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <ScheduleExcelModal
+        open={true}
+        groupId="test-group-id"
+        groupName="ИБ 11"
+        onClose={onClose}
+        onImportComplete={onImportComplete}
+      />,
+    );
+
+    uploadFile();
+    await screen.findByText(/выбрана «11 группа»/i);
+
+    await user.selectOptions(screen.getByLabelText("Группа"), "12 группа");
+
+    expect(screen.queryByText(/выбрана «11 группа»/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/выбрана «12 группа»/i)).not.toBeInTheDocument();
+  });
+
+  it("imports into the target group chosen in the modal when the profile has none", async () => {
+    const user = userEvent.setup();
+    mockedApi.listAdminGroups.mockResolvedValue([
+      { id: "group-a", name: "ИБ 11", created_at: "2026-09-01", helpers: [], students_count: 0 },
+      { id: "group-b", name: "ИБ 12", created_at: "2026-09-01", helpers: [], students_count: 0 },
+    ]);
+    mockedApi.parseScheduleWorkbook.mockResolvedValue({
+      lessons: [],
+      unresolved_cells: [],
+      total_cells_processed: 0,
+      regex_parsed_count: 0,
+      llm_parsed_count: 0,
+      unresolved_count: 0,
+    });
+    mockedApi.importScheduleWorkbook.mockResolvedValue({
+      groups_processed: 1,
+      pairs_saved: 0,
+    });
+
+    render(
+      <ScheduleExcelModal
+        open={true}
+        onClose={onClose}
+        onImportComplete={onImportComplete}
+      />,
+    );
+
+    uploadFile();
+    await user.selectOptions(
+      await screen.findByLabelText("Группа платформы"),
+      "group-b",
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Разобрать выбранную группу" }),
+    );
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Сохранить в расписание группы",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(mockedApi.importScheduleWorkbook).toHaveBeenCalledWith(
+        expect.any(File),
+        expect.objectContaining({ target_group_id: "group-b" }),
+      );
+    });
+  });
+
+  it("reports a failed group list instead of silently offering nothing", async () => {
+    mockedApi.listAdminGroups.mockRejectedValue(new Error("forbidden"));
+
+    render(
+      <ScheduleExcelModal
+        open={true}
+        onClose={onClose}
+        onImportComplete={onImportComplete}
+      />,
+    );
+
+    expect(
+      await screen.findByText(/Не удалось загрузить список групп/i),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the imported timetable and reports manual pairs that failed", async () => {
+    const user = userEvent.setup();
+    mockedApi.parseScheduleWorkbook.mockResolvedValue({
+      lessons: [],
+      unresolved_cells: [
+        {
+          raw_text: "Спецкурс / проф. Смирнов",
+          course: 1,
+          group: "11 группа",
+          day_of_week: "Понедельник",
+          pair_number: 2,
+          start_time: "10:15",
+          end_time: "11:50",
+          week_parity: "numerator",
+        },
+      ],
+      total_cells_processed: 1,
+      regex_parsed_count: 0,
+      llm_parsed_count: 0,
+      unresolved_count: 1,
+    });
+    mockedApi.importScheduleWorkbook.mockResolvedValue({
+      groups_processed: 1,
+      pairs_saved: 1,
+    });
+    mockedApi.createSchedulePair.mockRejectedValue(new Error("409"));
+
+    render(
+      <ScheduleExcelModal
+        open={true}
+        groupId="test-group-id"
+        groupName="11 группа"
+        onClose={onClose}
+        onImportComplete={onImportComplete}
+      />,
+    );
+
+    uploadFile();
+    await screen.findByLabelText("Группа");
+    await user.click(
+      screen.getByRole("button", { name: "Разобрать выбранную группу" }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: /Добавить в расписание/i }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Сохранить в расписание группы" }),
+    );
+
+    expect(
+      await screen.findByText(/не удалось добавить пары: Спецкурс/i),
+    ).toBeInTheDocument();
+    expect(onImportComplete).toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("lets an admin import into another group", async () => {
+    const user = userEvent.setup();
+    mockedApi.listAdminGroups.mockResolvedValue([
+      { id: "group-a", name: "ИБ 11", created_at: "2026-09-01", helpers: [], students_count: 0 },
+      { id: "group-b", name: "ИБ 12", created_at: "2026-09-01", helpers: [], students_count: 0 },
+    ]);
+    mockedApi.parseScheduleWorkbook.mockResolvedValue({
+      lessons: [],
+      unresolved_cells: [],
+      total_cells_processed: 0,
+      regex_parsed_count: 0,
+      llm_parsed_count: 0,
+      unresolved_count: 0,
+    });
+    mockedApi.importScheduleWorkbook.mockResolvedValue({
+      groups_processed: 1,
+      pairs_saved: 0,
+    });
+
+    render(
+      <ScheduleExcelModal
+        open={true}
+        groupId="group-a"
+        groupName="ИБ 11"
+        canPickGroup={true}
+        onClose={onClose}
+        onImportComplete={onImportComplete}
+      />,
+    );
+
+    uploadFile();
+    await screen.findByLabelText("Группа");
+    await user.selectOptions(
+      await screen.findByLabelText("Группа платформы"),
+      "group-b",
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Разобрать выбранную группу" }),
+    );
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Сохранить в расписание группы",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(mockedApi.importScheduleWorkbook).toHaveBeenCalledWith(
+        expect.any(File),
+        expect.objectContaining({ target_group_id: "group-b" }),
+      );
     });
   });
 });

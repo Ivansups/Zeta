@@ -1,20 +1,16 @@
 """Storage and retrieval service for schedule pairs."""
 
 import uuid
-from typing import Any
 
 from sqlalchemy import delete, select
+from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from backend.auth.models import Group, RoleEnum, User
+from backend.auth.models import Group, User
 from backend.schedule.db_models import SchedulePair
-from backend.schedule.models import ParsedLesson, WeekParity
-from backend.schedule.normalization import (
-    normalize_day_of_week,
-    normalize_group_name,
-    normalize_time,
-)
+from backend.schedule.models import LessonType, ParsedLesson, WeekParity
+from backend.schedule.normalization import normalize_day_of_week, normalize_time
 from backend.schedule.permissions import can_manage_group_schedule
 from backend.schedule.schemas import SchedulePairCreate, SchedulePairUpdate
 
@@ -25,128 +21,74 @@ class ScheduleStorageService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def find_active_group(
-        self, group_name: str, university: str | None = None
-    ) -> Group | None:
-        """Find a non-deleted group by name (and university when known)."""
-        cleaned_name = group_name.strip()
-        univ_cond = (
-            Group.university == university
-            if university is not None
-            else Group.university.is_(None)
-        )
-        stmt = select(Group).where(
-            Group.name == cleaned_name, univ_cond, Group.deleted_at.is_(None)
-        )
-        return (await self.session.execute(stmt)).scalar_one_or_none()
-
-    async def get_or_create_group(
-        self,
-        group_name: str,
-        faculty: str | None = None,
-        university: str | None = None,
-    ) -> Group:
-        """Find an existing active group by name or create a new one."""
-        cleaned_name = group_name.strip()
-        group = await self.find_active_group(cleaned_name, university)
-        if group is None:
-            group = Group(
-                name=cleaned_name,
-                faculty=faculty,
-                university=university,
-            )
-            self.session.add(group)
-            await self.session.flush()
-        return group
-
-    async def _groups_by_name(self, group_name: str) -> list[Group]:
-        """Find active groups by name, ignoring header whitespace differences."""
-        stmt = select(Group).where(Group.deleted_at.is_(None))
-        groups = (await self.session.execute(stmt)).scalars().all()
-        wanted = normalize_group_name(group_name)
-        return [group for group in groups if normalize_group_name(group.name) == wanted]
-
-    async def _resolve_import_group(
-        self, actor: User | None, group_name: str, faculty: str
-    ) -> Group:
-        """Map a parsed group to a database group the actor may manage."""
-        candidates = await self._groups_by_name(group_name)
-        if actor is not None and actor.role != RoleEnum.ADMIN.value:
-            own_first = sorted(candidates, key=lambda g: g.id != actor.group_id)
-            for group in own_first:
-                if await can_manage_group_schedule(actor, group.id, self.session):
-                    return group
+    async def resolve_import_target(self, group_id: uuid.UUID, actor: User) -> Group:
+        """Load the group that will own the imported pairs and authorize the actor."""
+        group = await self.session.get(Group, group_id)
+        if group is None or group.deleted_at is not None:
+            raise LookupError("Группа не найдена")
+        if not await can_manage_group_schedule(actor, group.id, self.session):
             raise PermissionError("Можно загружать расписание только для своих групп")
-
-        if candidates:
-            return candidates[0]
-        group = Group(name=normalize_group_name(group_name), faculty=faculty)
-        self.session.add(group)
-        await self.session.flush()
         return group
 
-    async def save_parsed_schedule(
-        self, parsed_lessons: list[ParsedLesson], actor: User | None = None
+    async def replace_group_schedule(
+        self,
+        parsed_lessons: list[ParsedLesson],
+        group: Group,
     ) -> dict[str, int]:
-        """Save parsed lessons into database transactionally and idempotently.
+        """Replace the group's timetable with the parsed lessons.
 
-        For each group present in the parsed lessons, existing schedule pairs are
-        replaced with the newly parsed pairs. A non-admin ``actor`` may only
-        replace timetables of groups they manage, and may not create new groups.
+        The Excel header label is never resolved into ``Group.name``: everything
+        comes from the file, and the only platform link is the explicitly chosen
+        ``group``. The caller must authorize it with :meth:`resolve_import_target`.
+        An empty parse keeps the current timetable. Validation runs before the
+        old pairs are deleted; a group deleted meanwhile is rejected.
         """
         if not parsed_lessons:
             return {"groups_processed": 0, "pairs_saved": 0}
 
-        grouped: dict[str, list[ParsedLesson]] = {}
-        for lesson in parsed_lessons:
-            g_name = lesson.group.strip()
-            grouped.setdefault(g_name, []).append(lesson)
+        pairs = self._build_pairs(parsed_lessons, group.id)
 
-        # Authorize every group before deleting anything, so a rejected import
-        # cannot leave a partially wiped timetable behind.
-        targets: dict[str, Group] = {}
-        for group_name, lessons in grouped.items():
-            targets[group_name] = await self._resolve_import_group(
-                actor, group_name, lessons[0].direction
+        alive = await self.session.get(Group, group.id, populate_existing=True)
+        if alive is None or alive.deleted_at is not None:
+            raise LookupError("Группа не найдена")
+
+        await self.session.execute(
+            delete(SchedulePair).where(SchedulePair.group_id == group.id)
+        )
+        self.session.add_all(pairs)
+        try:
+            await self.session.commit()
+        except (IntegrityError, DataError) as err:
+            await self.session.rollback()
+            raise ValueError("Не удалось сохранить расписание") from err
+        return {"groups_processed": 1, "pairs_saved": len(pairs)}
+
+    def _build_pairs(
+        self, parsed_lessons: list[ParsedLesson], group_id: uuid.UUID
+    ) -> list[SchedulePair]:
+        """Convert parsed lessons into rows, one per unique timetable slot."""
+        seen_slots: set[tuple[str, int, str, int | None]] = set()
+        pairs: list[SchedulePair] = []
+        for item in parsed_lessons:
+            day_of_week = normalize_day_of_week(item.day_of_week)
+            parity_val = (
+                item.week_parity.value
+                if isinstance(item.week_parity, WeekParity)
+                else str(item.week_parity)
             )
+            slot_key = (day_of_week, item.pair_number, parity_val, item.subgroup)
+            if slot_key in seen_slots:
+                continue
+            seen_slots.add(slot_key)
 
-        total_pairs_saved = 0
-        groups_processed = 0
-
-        for group_name, lessons in grouped.items():
-            group = targets[group_name]
-            groups_processed += 1
-
-            await self.session.execute(
-                delete(SchedulePair).where(SchedulePair.group_id == group.id)
+            lesson_type_val = (
+                item.lesson_type.value
+                if isinstance(item.lesson_type, LessonType)
+                else str(item.lesson_type)
             )
-
-            seen_slots: set[tuple[Any, ...]] = set()
-            for item in lessons:
-                parity_val = (
-                    item.week_parity.value
-                    if isinstance(item.week_parity, WeekParity)
-                    else str(item.week_parity)
-                )
-                day_of_week = normalize_day_of_week(item.day_of_week)
-                slot_key = (
-                    group.id,
-                    day_of_week,
-                    item.pair_number,
-                    parity_val,
-                    item.subgroup,
-                )
-                if slot_key in seen_slots:
-                    continue
-                seen_slots.add(slot_key)
-
-                lesson_type_val = (
-                    item.lesson_type.value
-                    if hasattr(item.lesson_type, "value")
-                    else str(item.lesson_type)
-                )
-                pair = SchedulePair(
-                    group_id=group.id,
+            pairs.append(
+                SchedulePair(
+                    group_id=group_id,
                     subgroup=item.subgroup,
                     day_of_week=day_of_week,
                     pair_number=item.pair_number,
@@ -162,14 +104,8 @@ class ScheduleStorageService:
                     lesson_type=lesson_type_val,
                     notes=item.notes or [],
                 )
-                self.session.add(pair)
-                total_pairs_saved += 1
-
-        await self.session.commit()
-        return {
-            "groups_processed": groups_processed,
-            "pairs_saved": total_pairs_saved,
-        }
+            )
+        return pairs
 
     async def get_day_schedule(
         self,

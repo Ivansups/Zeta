@@ -263,18 +263,27 @@ async def test_import_and_query_schedule_endpoints(
     ws.merge_cells("B5:B6")
 
     admin_headers = await _admin_headers(db_session, test_settings)
+    group = Group(name="1 группа", faculty="ФКН", university="ВГУ")
+    db_session.add(group)
+    await db_session.flush()
 
     # 1. Import
     import_resp = await client.post(
         "/schedule/import",
         headers=admin_headers,
+        params={
+            "sheet_name": SHEET,
+            "course": "1",
+            "group_name": "1 группа",
+            "target_group_id": str(group.id),
+        },
         files={"file": ("schedule.xlsx", _to_bytes(wb), XLSX_MIME)},
     )
     assert import_resp.status_code == 200, import_resp.text
     import_data = import_resp.json()
     assert import_data["status"] == "ok"
-    assert import_data["groups_processed"] == 2
-    assert import_data["pairs_saved"] == 4
+    assert import_data["groups_processed"] == 1
+    assert import_data["pairs_saved"] == 2
 
     # 2. Query Day Schedule
     day_resp = await client.get(
@@ -300,50 +309,69 @@ async def test_import_and_query_schedule_endpoints(
     reimport_resp = await client.post(
         "/schedule/import",
         headers=admin_headers,
+        params={
+            "sheet_name": SHEET,
+            "course": "1",
+            "group_name": "1 группа",
+            "target_group_id": str(group.id),
+        },
         files={"file": ("schedule.xlsx", _to_bytes(wb), XLSX_MIME)},
     )
     assert reimport_resp.status_code == 200
-    assert reimport_resp.json()["pairs_saved"] == 4
+    assert reimport_resp.json()["pairs_saved"] == 2
 
 
 async def test_helper_cannot_import_schedule_for_foreign_groups(
     client: AsyncClient, db_session: AsyncSession, test_settings: Settings
 ) -> None:
-    """A helper may only replace the timetable of groups they manage."""
+    """A helper may only replace the timetable of the group they manage."""
     admin_headers = await _admin_headers(db_session, test_settings)
+    own = Group(name="1 группа", faculty="ФКН", university="ВГУ")
+    foreign = Group(name="2 группа", faculty="ФКН", university="ВГУ")
+    db_session.add_all([own, foreign])
+    await db_session.flush()
+
     wb, ws = _new_workbook()
     ws["A5"] = "Понедельник"
     ws["B5"] = "8:00 - 9:35"
     ws["C5"] = "Математический анализ ст.преп. Иванов И.И. 101"
-    ws["D5"] = "Физика доц. Петров П.П. 202"
 
     first = await client.post(
         "/schedule/import",
         headers=admin_headers,
+        params={
+            "sheet_name": SHEET,
+            "course": "1",
+            "group_name": "1 группа",
+            "target_group_id": str(own.id),
+        },
         files={"file": ("schedule.xlsx", _to_bytes(wb), XLSX_MIME)},
     )
     assert first.status_code == 200, first.text
 
-    group = (
-        await db_session.execute(select(Group).where(Group.name == "1 группа"))
-    ).scalar_one()
     helper_headers = await _auth_headers(
         db_session,
         test_settings,
         telegram_id=9002,
         role=RoleEnum.HELPER.value,
-        group_id=group.id,
+        group_id=own.id,
     )
 
     response = await client.post(
         "/schedule/import",
         headers=helper_headers,
+        params={
+            "sheet_name": SHEET,
+            "course": "1",
+            "group_name": "2 группа",
+            "target_group_id": str(foreign.id),
+        },
         files={"file": ("schedule.xlsx", _to_bytes(wb), XLSX_MIME)},
     )
 
     assert response.status_code == 403
     pair_count = await db_session.scalar(select(func.count(SchedulePair.id)))
-    assert pair_count == 2
+    assert pair_count == 1
 
 
 def _new_two_course_workbook() -> tuple[Workbook, Worksheet]:
@@ -447,10 +475,19 @@ async def test_import_can_limit_to_a_single_group(
     ws["C5"] = "Математический анализ ст.преп. Иванов И.И. 101"
     ws["D5"] = "Физика доц. Петров П.П. 202"
 
+    group = Group(name="1 группа", faculty="ФКН", university="ВГУ")
+    db_session.add(group)
+    await db_session.flush()
+
     response = await client.post(
         "/schedule/import",
         headers=await _admin_headers(db_session, test_settings),
-        params={"sheet_name": SHEET, "course": "1", "group_name": "1 группа"},
+        params={
+            "sheet_name": SHEET,
+            "course": "1",
+            "group_name": "1 группа",
+            "target_group_id": str(group.id),
+        },
         files={"file": ("schedule.xlsx", _to_bytes(wb), XLSX_MIME)},
     )
 
@@ -491,7 +528,12 @@ async def test_elder_imports_own_group_even_if_excel_profile_differs(
     response = await client.post(
         "/schedule/import",
         headers=elder_headers,
-        params={"sheet_name": SHEET, "course": "1", "group_name": "1 группа"},
+        params={
+            "sheet_name": SHEET,
+            "course": "1",
+            "group_name": "1 группа",
+            "target_group_id": str(group.id),
+        },
         files={"file": ("schedule.xlsx", _to_bytes(wb), XLSX_MIME)},
     )
 
@@ -528,10 +570,19 @@ async def test_import_splits_two_subgroup_columns_into_subgroups(
     ws.merge_cells("A5:A6")
     ws.merge_cells("B5:B6")
 
+    group = Group(name="11 группа", faculty="ФКН", university="ВГУ")
+    db_session.add(group)
+    await db_session.flush()
+
     response = await client.post(
         "/schedule/import",
         headers=await _admin_headers(db_session, test_settings),
-        params={"sheet_name": SHEET, "course": "1", "group_name": "11 группа"},
+        params={
+            "sheet_name": SHEET,
+            "course": "1",
+            "group_name": "11 группа",
+            "target_group_id": str(group.id),
+        },
         files={"file": ("schedule.xlsx", _to_bytes(wb), XLSX_MIME)},
     )
 
