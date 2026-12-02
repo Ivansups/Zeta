@@ -20,7 +20,7 @@ export function ThemeSettings(): React.JSX.Element {
   const [profile, setProfile] = useState<string | null>(null);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.theme = resolveTheme();
   }, [theme]);
 
   useEffect(() => {

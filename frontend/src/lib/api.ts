@@ -227,15 +227,46 @@ export type ApiInvitePreview = {
   expires_at: string;
 };
 
+const SESSION_MARKER_KEY = "zeta-session";
+
+/**
+ * The auth cookies are httpOnly, so the client keeps its own hint that this
+ * browser has a session. Without it an anonymous visitor would still POST
+ * /auth/refresh, and a burst of those 401s gets the visitor banned by the
+ * proxy's crowdsec bouncer.
+ */
+function hasSessionMarker(): boolean {
+  return window.localStorage.getItem(SESSION_MARKER_KEY) === "1";
+}
+
+function rememberSession(): void {
+  window.localStorage.setItem(SESSION_MARKER_KEY, "1");
+}
+
+function forgetSession(): void {
+  window.localStorage.removeItem(SESSION_MARKER_KEY);
+}
+
 let refreshInFlight: Promise<boolean> | null = null;
 
-async function refreshSession(): Promise<boolean> {
-  refreshInFlight ??= fetch("/api/auth/refresh", { method: "POST" })
-    .then((response) => response.ok)
-    .catch(() => false)
-    .finally(() => {
-      refreshInFlight = null;
-    });
+/**
+ * Single refresh per page load: the promise is never reset, so a failed
+ * attempt is not retried by the next widget that also got a 401.
+ */
+function refreshSession(): Promise<boolean> {
+  refreshInFlight ??= hasSessionMarker()
+    ? fetch("/api/auth/refresh", { method: "POST" })
+        .then((response) => {
+          if (!response.ok) {
+            forgetSession();
+          }
+          return response.ok;
+        })
+        .catch(() => {
+          forgetSession();
+          return false;
+        })
+    : Promise.resolve(false);
   return refreshInFlight;
 }
 
@@ -255,13 +286,12 @@ function redirectToLogin(): void {
 }
 
 /**
- * Fetch with a single transparent token refresh on 401.
+ * Fetch with one transparent token refresh per page load.
  *
- * Several widgets call `/auth/me` at the same moment, so on a cold start they
- * all get 401. They must share one refresh: `refreshInFlight` guarantees that,
- * and waiting on it (rather than starting a second refresh per caller) means
- * exactly one renewal per burst. If the retry still fails after a successful
- * refresh, the session is genuinely gone and we stop retrying.
+ * Several widgets call the API at the same moment, so on a cold start they all
+ * get 401. They share the single `refreshSession` attempt: a failed refresh is
+ * not retried until the next full reload. If the retry still fails after a
+ * successful refresh, the session is genuinely gone and we stop retrying.
  */
 async function request(
   url: string,
@@ -337,7 +367,9 @@ export const api = {
       if (res.status === 401) {
         return null;
       }
-      return await handleResponse<ApiUser>(res);
+      const user = await handleResponse<ApiUser>(res);
+      rememberSession();
+      return user;
     } catch {
       return null;
     }
@@ -355,6 +387,7 @@ export const api = {
 
   async logout(): Promise<void> {
     await request("/api/auth/logout", { method: "POST" });
+    forgetSession();
   },
 
   async getDaySchedule(params: {
