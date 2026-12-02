@@ -1,9 +1,10 @@
 "use client";
 
-import { Users, X } from "lucide-react";
+import { Users } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 import { api, type ApiUser } from "@/lib/api";
 
@@ -102,58 +103,40 @@ export function GroupSettings(): React.JSX.Element | null {
         </div>
       )}
 
-      {showConfirm ? (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="leave-group-title"
-        >
-          <div className="modal-sheet">
-            <div className="modal-header">
-              <h2 id="leave-group-title">Покинуть группу</h2>
-              <button
-                className="icon-button"
-                type="button"
-                onClick={() => setShowConfirm(false)}
-                aria-label="Закрыть"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <p style={{ marginTop: 12, color: "var(--muted)", fontSize: 14 }}>
-              Вы уверены, что хотите покинуть группу «{user?.group_name || "текущую группу"}»?
-            </p>
-            {error ? (
-              <p
-                className="form-error"
-                role="alert"
-                style={{ color: "var(--danger)", marginTop: 12, fontSize: 13 }}
-              >
-                {error}
-              </p>
-            ) : null}
-            <div className="modal-actions">
-              <button
-                className="button button-secondary"
-                type="button"
-                onClick={() => setShowConfirm(false)}
-                disabled={isLeaving}
-              >
-                Отмена
-              </button>
-              <button
-                className="button button-danger"
-                type="button"
-                onClick={handleLeave}
-                disabled={isLeaving}
-              >
-                {isLeaving ? "Выход..." : "Покинуть группу"}
-              </button>
-            </div>
+      <Modal
+        open={showConfirm}
+        onClose={() => setShowConfirm(false)}
+        title="Покинуть группу"
+        footer={
+          <div className="modal-actions-row">
+            <button
+              className="button button-secondary"
+              type="button"
+              onClick={() => setShowConfirm(false)}
+              disabled={isLeaving}
+            >
+              Отмена
+            </button>
+            <button
+              className="button button-danger"
+              type="button"
+              onClick={handleLeave}
+              disabled={isLeaving}
+            >
+              {isLeaving ? "Выход..." : "Покинуть группу"}
+            </button>
           </div>
-        </div>
-      ) : null}
+        }
+      >
+        <p style={{ color: "var(--muted)", fontSize: 14 }}>
+          Вы уверены, что хотите покинуть группу «{user?.group_name || "текущую группу"}»?
+        </p>
+        {error ? (
+          <p className="form-error" role="alert" style={{ color: "var(--danger)", marginTop: 12, fontSize: 13 }}>
+            {error}
+          </p>
+        ) : null}
+      </Modal>
     </div>
   );
 }

@@ -142,7 +142,9 @@ describe("ScheduleDashboard", () => {
     );
 
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(screen.getByLabelText("Пара")).toHaveValue("11111111-1111-1111-1111-111111111111");
+    expect(screen.getByRole("combobox", { name: "Пара" })).toHaveTextContent(
+      "Английский язык",
+    );
 
     await user.type(
       screen.getByLabelText("Описание задания"),

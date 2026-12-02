@@ -45,8 +45,12 @@ describe("HomeworkEditor", () => {
 
     render(<HomeworkEditor open lessons={testLessons} onClose={jest.fn()} onSave={onSave} />);
 
-    await user.selectOptions(screen.getByLabelText("Пара"), "python-2026-10-15");
-    await user.selectOptions(screen.getByLabelText("Подгруппа"), "1");
+    await user.click(screen.getByRole("combobox", { name: "Пара" }));
+    await user.click(
+      screen.getByRole("option", { name: "Программирование на Python (Лабораторная)" }),
+    );
+    await user.click(screen.getByRole("combobox", { name: "Подгруппа" }));
+    await user.click(screen.getByRole("option", { name: "Подгруппа 1" }));
 
     const dueDateInput = screen.getByLabelText("Дата сдачи");
     await user.clear(dueDateInput);
@@ -160,7 +164,9 @@ describe("HomeworkEditor", () => {
       await screen.findByRole("heading", { name: "Предпросмотр черновика" }),
     ).toBeInTheDocument();
     expect(onParse).toHaveBeenCalledWith("по матану решить номера 12–18 к четвергу");
-    expect(screen.getByLabelText("Пара")).toHaveValue("math-2026-10-15");
+    expect(screen.getByRole("combobox", { name: "Пара" })).toHaveTextContent(
+      "Математический анализ (Лекция)",
+    );
     expect(screen.getByLabelText("Дата сдачи")).toHaveValue("2026-10-15");
     expect(screen.getByLabelText("Описание задания")).toHaveValue("решить номера 12–18");
   });
