@@ -9,7 +9,12 @@ import {
 import { DayOfWeek, HomeworkItem, Subgroup, User } from "../types";
 import { theme } from "../theme/colors";
 import { api } from "../services/api";
-import { canManageHomework } from "../lib/roles";
+import { formatDeadlineDisplay } from "../lib/date";
+import {
+  canCreatePersonalHomework,
+  canEditHomeworkItem,
+  canManageHomework,
+} from "../lib/roles";
 import { HomeworkFormModal } from "./HomeworkFormModal";
 
 const DAY_LABELS: Record<DayOfWeek, string> = {
@@ -21,12 +26,19 @@ const DAY_LABELS: Record<DayOfWeek, string> = {
   saturday: "Сб",
 };
 
+const STATUS_BADGE: Record<string, { label: string; tone: "pending" | "rejected" | "recalled" }> = {
+  pending_approval: { label: "На модерации", tone: "pending" },
+  rejected: { label: "Отклонено", tone: "rejected" },
+  recalled: { label: "Отозвано", tone: "recalled" },
+};
+
 interface HomeworkScreenProps {
   user: User;
   subgroup?: Subgroup;
   onSubgroupChange?: (subgroup: Subgroup) => void;
 }
 
+/** Mobile homework list supporting group tasks, personal tasks, and moderation states. */
 export function HomeworkScreen({
   user,
   subgroup = 1,
@@ -39,6 +51,7 @@ export function HomeworkScreen({
   const [editingHomework, setEditingHomework] = useState<HomeworkItem | null>(null);
   const isMounted = useRef(true);
   const canManage = canManageHomework(user.role);
+  const canAddTask = canManage || canCreatePersonalHomework(user.role);
 
   const loadHomeworks = useCallback(async (): Promise<void> => {
     const data = await api.getHomeworks(subgroup);
@@ -92,7 +105,6 @@ export function HomeworkScreen({
   return (
     <>
       <ScrollView contentContainerStyle={styles.container}>
-      {/* Шапка */}
       <View style={styles.header}>
         <Text style={styles.eyebrow}>Группа {user.groupName}</Text>
         <Text style={styles.title}>Домашние задания</Text>
@@ -101,7 +113,6 @@ export function HomeworkScreen({
         </Text>
       </View>
 
-      {/* Переключатель подгруппы */}
       {onSubgroupChange && (
         <View style={styles.segmentedControl}>
           <TouchableOpacity
@@ -141,7 +152,6 @@ export function HomeworkScreen({
         </View>
       )}
 
-      {/* Список заданий */}
       {loadError ? (
         <View style={styles.emptyContainer}>
           <Text accessibilityRole="alert" style={styles.errorText}>
@@ -162,64 +172,113 @@ export function HomeworkScreen({
         </View>
       ) : (
         <View style={styles.list}>
-          {homeworks.map((hw: HomeworkItem) => (
-            <View
-              key={hw.id}
-              style={styles.card}
-              testID={`hw-card-${hw.id}`}
-            >
-              <View style={styles.cardTopRow}>
-                <Text style={styles.subjectText}>{hw.subject}</Text>
-                {hw.subgroup ? (
-                  <View style={styles.subgroupPill}>
-                    <Text style={styles.subgroupPillText}>
-                      {hw.subgroup} п/гр
+          {homeworks.map((hw: HomeworkItem) => {
+            const statusMeta = hw.status ? STATUS_BADGE[hw.status] : undefined;
+            const canEdit = canEditHomeworkItem(user, hw);
+            return (
+              <View
+                key={hw.id}
+                style={styles.card}
+                testID={`hw-card-${hw.id}`}
+              >
+                <View style={styles.cardTopRow}>
+                  <Text style={styles.subjectText}>{hw.subject}</Text>
+                  <View style={styles.badgeRow}>
+                    {hw.isPersonal ? (
+                      <View style={styles.personalPill}>
+                        <Text style={styles.personalPillText}>Личное</Text>
+                      </View>
+                    ) : null}
+                    {statusMeta ? (
+                      <View
+                        style={[
+                          styles.statusPill,
+                          statusMeta.tone === "rejected"
+                            ? styles.rejectedPill
+                            : statusMeta.tone === "pending"
+                              ? styles.pendingPill
+                              : styles.commonPill,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.statusPillText,
+                            statusMeta.tone === "rejected"
+                              ? styles.rejectedPillText
+                              : statusMeta.tone === "pending"
+                                ? styles.pendingPillText
+                                : styles.commonPillText,
+                          ]}
+                        >
+                          {statusMeta.label}
+                        </Text>
+                      </View>
+                    ) : null}
+                    {hw.subgroup ? (
+                      <View style={styles.subgroupPill}>
+                        <Text style={styles.subgroupPillText}>
+                          {hw.subgroup} п/гр
+                        </Text>
+                      </View>
+                    ) : (
+                      <View style={styles.commonPill}>
+                        <Text style={styles.commonPillText}>Общая</Text>
+                      </View>
+                    )}
+                  </View>
+                </View>
+
+                <Text style={styles.taskTitle}>{hw.title}</Text>
+                <Text style={styles.taskDescription}>{hw.description}</Text>
+
+                {hw.status === "rejected" && hw.moderationComment ? (
+                  <View style={styles.rejectionBox}>
+                    <Text style={styles.rejectionText}>
+                      Причина: {hw.moderationComment}
                     </Text>
                   </View>
-                ) : (
-                  <View style={styles.commonPill}>
-                    <Text style={styles.commonPillText}>Общая</Text>
+                ) : null}
+
+                <View style={styles.cardFooter}>
+                  <View style={styles.deadlineContainer}>
+                    <Text style={styles.deadlineIcon}>⏰</Text>
+                    <Text style={styles.deadlineText}>
+                      Дедлайн: {formatDeadlineDisplay(hw.deadline)}
+                    </Text>
                   </View>
-                )}
-              </View>
-
-              <Text style={styles.taskTitle}>{hw.title}</Text>
-              <Text style={styles.taskDescription}>{hw.description}</Text>
-
-              <View style={styles.cardFooter}>
-                <View style={styles.deadlineContainer}>
-                  <Text style={styles.deadlineIcon}>⏰</Text>
-                  <Text style={styles.deadlineText}>Дедлайн: {hw.deadline}</Text>
+                  {hw.deadline ? (
+                    <View style={styles.dayBadge}>
+                      <Text style={styles.dayBadgeText}>
+                        {DAY_LABELS[hw.day] || hw.day}
+                      </Text>
+                    </View>
+                  ) : null}
                 </View>
-                <View style={styles.dayBadge}>
-                  <Text style={styles.dayBadgeText}>
-                    {DAY_LABELS[hw.day] || hw.day}
-                  </Text>
-                </View>
-              </View>
 
-              {canManage ? (
-                <TouchableOpacity
-                  style={styles.editButton}
-                  onPress={() => handleEdit(hw)}
-                  testID={`edit-homework-${hw.id}`}
-                >
-                  <Text style={styles.editButtonText}>Редактировать</Text>
-                </TouchableOpacity>
-              ) : null}
-            </View>
-          ))}
+                {canEdit ? (
+                  <TouchableOpacity
+                    style={styles.editButton}
+                    onPress={() => handleEdit(hw)}
+                    testID={`edit-homework-${hw.id}`}
+                  >
+                    <Text style={styles.editButtonText}>Редактировать</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            );
+          })}
         </View>
       )}
 
-      {/* Действия старосты / хелпера */}
-      {canManage && (
+      {canAddTask && (
         <TouchableOpacity
           style={styles.addButton}
           onPress={handleAdd}
           testID="add-homework-button"
         >
-          <Text style={styles.addButtonText}>+ Добавить задание</Text>
+          <Text style={styles.addButtonText}>
+            {canManage ? "+ Добавить задание" : "+ Добавить задачу"}
+          </Text>
         </TouchableOpacity>
       )}
       </ScrollView>
@@ -228,6 +287,8 @@ export function HomeworkScreen({
         <HomeworkFormModal
           homework={editingHomework}
           defaultSubgroup={subgroup}
+          forcePersonal={!editingHomework && !canManage}
+          lockPersonal={!canManage}
           onClose={handleClose}
           onSaved={handleSaved}
         />
@@ -314,7 +375,15 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
+    gap: 8,
     marginBottom: 6,
+  },
+  badgeRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 6,
   },
   subjectText: {
     fontSize: 12,
@@ -323,6 +392,38 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
     letterSpacing: 0.5,
     flex: 1,
+  },
+  personalPill: {
+    backgroundColor: theme.colors.violetSoft,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: theme.radii.sm,
+  },
+  personalPillText: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: theme.colors.violet,
+  },
+  statusPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: theme.radii.sm,
+  },
+  statusPillText: {
+    fontSize: 11,
+    fontWeight: "600",
+  },
+  pendingPill: {
+    backgroundColor: theme.colors.coralSoft,
+  },
+  pendingPillText: {
+    color: theme.colors.coral,
+  },
+  rejectedPill: {
+    backgroundColor: theme.colors.dangerSoft,
+  },
+  rejectedPillText: {
+    color: theme.colors.danger,
   },
   subgroupPill: {
     backgroundColor: theme.colors.primarySoft,
@@ -357,6 +458,18 @@ const styles = StyleSheet.create({
     color: theme.colors.mutedStrong,
     lineHeight: 18,
     marginBottom: 12,
+  },
+  rejectionBox: {
+    backgroundColor: theme.colors.dangerSoft,
+    borderRadius: theme.radii.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 10,
+  },
+  rejectionText: {
+    fontSize: 12,
+    fontWeight: "500",
+    color: theme.colors.danger,
   },
   cardFooter: {
     flexDirection: "row",

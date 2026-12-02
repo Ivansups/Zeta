@@ -88,6 +88,34 @@ describe("ScheduleScreen", () => {
     });
   });
 
+  it("ignores rejected and personal tasks when attaching homework to pairs", async () => {
+    jest.mocked(api.getHomeworks).mockResolvedValue([
+      {
+        ...homework,
+        id: "hw-rejected",
+        title: "Отклонённая версия",
+        status: "rejected",
+      },
+      {
+        ...homework,
+        id: "hw-personal",
+        title: "Личная заметка",
+        isPersonal: true,
+        status: "approved",
+      },
+    ]);
+
+    await render(
+      <ScheduleScreen user={student} subgroup={1} onSubgroupChange={jest.fn()} />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Физика")).toBeTruthy();
+    });
+    expect(screen.queryByText(/Отклонённая версия/)).toBeNull();
+    expect(screen.queryByText(/Личная заметка/)).toBeNull();
+  });
+
   it("opens the form with the pair subject prefilled", async () => {
     await render(
       <ScheduleScreen user={elder} subgroup={1} onSubgroupChange={jest.fn()} />,

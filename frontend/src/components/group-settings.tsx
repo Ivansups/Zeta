@@ -1,6 +1,6 @@
 "use client";
 
-import { Users } from "lucide-react";
+import { ShieldCheck, Users } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -23,12 +23,17 @@ export function GroupSettings(): React.JSX.Element | null {
   const [showConfirm, setShowConfirm] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [requireModeration, setRequireModeration] = useState<boolean>(true);
+  const [updatingModeration, setUpdatingModeration] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     void api.getMe().then((remote) => {
       if (!cancelled) {
         setUser(remote);
+        if (remote?.group_require_homework_moderation !== undefined) {
+          setRequireModeration(remote.group_require_homework_moderation);
+        }
         setLoading(false);
       }
     });
@@ -36,6 +41,29 @@ export function GroupSettings(): React.JSX.Element | null {
       cancelled = true;
     };
   }, []);
+
+  async function handleToggleModeration(): Promise<void> {
+    if (!user?.group_id || updatingModeration) return;
+    const nextVal = !requireModeration;
+    setUpdatingModeration(true);
+    try {
+      await api.updateGroupSettings(user.group_id, {
+        require_homework_moderation: nextVal,
+      });
+      setRequireModeration(nextVal);
+      showToast(
+        nextVal
+          ? "Модерация заданий от студентов включена"
+          : "Модерация заданий от студентов отключена",
+      );
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Не удалось изменить настройки модерации";
+      showToast(message);
+    } finally {
+      setUpdatingModeration(false);
+    }
+  }
 
   async function handleLeave(): Promise<void> {
     setIsLeaving(true);
@@ -68,26 +96,58 @@ export function GroupSettings(): React.JSX.Element | null {
   return (
     <div className="settings-group">
       {user?.group_id ? (
-        <div className="settings-row static-row">
-          <span className="settings-icon">
-            <Users size={18} strokeWidth={1.75} />
-          </span>
-          <span>
-            <strong>{user.group_name || "Учебная группа"}</strong>
-            <small>{subtitle || "Участник группы"}</small>
-          </span>
-          <button
-            className="button button-secondary"
-            type="button"
-            style={{ color: "var(--danger)" }}
-            onClick={() => {
-              setError(null);
-              setShowConfirm(true);
-            }}
-          >
-            Покинуть группу
-          </button>
-        </div>
+        <>
+          <div className="settings-row static-row">
+            <span className="settings-icon">
+              <Users size={18} strokeWidth={1.75} />
+            </span>
+            <span>
+              <strong>{user.group_name || "Учебная группа"}</strong>
+              <small>{subtitle || "Участник группы"}</small>
+            </span>
+            <button
+              className="button button-secondary"
+              type="button"
+              style={{ color: "var(--danger)" }}
+              onClick={() => {
+                setError(null);
+                setShowConfirm(true);
+              }}
+            >
+              Покинуть группу
+            </button>
+          </div>
+          {user.role && ["elder", "helper", "admin"].includes(user.role) ? (
+            <div className="settings-row static-row">
+              <span className="settings-icon">
+                <ShieldCheck size={18} strokeWidth={1.75} />
+              </span>
+              <span>
+                <label
+                  htmlFor="group-homework-moderation-toggle"
+                  style={{ fontWeight: 600, display: "block", cursor: "pointer" }}
+                >
+                  Модерация заданий от студентов
+                </label>
+                <small>
+                  Если выключено, студенты могут предлагать или публиковать задания без модерации
+                </small>
+              </span>
+              <button
+                id="group-homework-moderation-toggle"
+                type="button"
+                role="switch"
+                aria-checked={requireModeration}
+                aria-label="Модерация заданий от студентов"
+                className={`toggle${requireModeration ? " is-active" : ""}`}
+                disabled={updatingModeration}
+                onClick={handleToggleModeration}
+              >
+                <span />
+              </button>
+            </div>
+          ) : null}
+        </>
       ) : (
         <div className="settings-row static-row">
           <span className="settings-icon">

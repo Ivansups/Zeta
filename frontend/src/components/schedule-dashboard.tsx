@@ -8,8 +8,9 @@ import {
   Plus,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   api,
@@ -69,11 +70,15 @@ function matchingHomework(
   return homeworks
     .filter(
       (hw) =>
-        hw.schedule_pair_id === pair.id ||
-        (hw.subject?.toLowerCase() === pair.subject.toLowerCase() &&
-          (!hw.subgroup || hw.subgroup === pair.subgroup)),
+        !hw.is_personal &&
+        hw.status === "approved" &&
+        (hw.schedule_pair_id === pair.id ||
+          (hw.subject?.toLowerCase() === pair.subject.toLowerCase() &&
+            (!hw.subgroup || hw.subgroup === pair.subgroup))),
     )
-    .sort((a, b) => a.deadline.localeCompare(b.deadline))[0];
+    .sort((a, b) =>
+      (a.deadline || "9999-12-31").localeCompare(b.deadline || "9999-12-31"),
+    )[0];
 }
 
 function mapApiPairToLesson(
@@ -102,6 +107,7 @@ function mapApiPairToLesson(
           description: matchingHw.description,
           dueDate: deadlineDate(matchingHw.deadline),
           subgroup: (matchingHw.subgroup as Subgroup) || "all",
+          isPersonal: matchingHw.is_personal,
         }
       : undefined,
   };
@@ -117,7 +123,7 @@ export function ScheduleDashboard(): React.JSX.Element {
   const [homeworks, setHomeworks] = useState<ApiHomework[]>([]);
   const [groupName, setGroupName] = useState<string>("");
   const [canManage, setCanManage] = useState(false);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [userRole, setUserRole] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [hasGroup, setHasGroup] = useState(true);
   const [groupId, setGroupId] = useState<string | undefined>(undefined);
@@ -131,15 +137,117 @@ export function ScheduleDashboard(): React.JSX.Element {
   const [editorState, setEditorState] = useState<{
     open: boolean;
     mode?: "form" | "assistant";
+    forcePersonal?: boolean;
     initialData?: {
       id?: string;
       lessonId?: string;
       subgroup?: Subgroup | "all";
       description?: string;
       dueDate?: string;
+      isPersonal?: boolean;
     } | null;
   }>({ open: false, mode: "form", initialData: null });
+  type PendingDeletion = {
+    id: string;
+    type: "homework" | "pair";
+    item: ApiHomework | ApiSchedulePair;
+    title: string;
+  };
+
   const [savedMessage, setSavedMessage] = useState("");
+  const [pendingDeletion, setPendingDeletion] = useState<PendingDeletion | null>(null);
+  const pendingDeletionRef = useRef<PendingDeletion | null>(null);
+  const committedDeletionRef = useRef<string | null>(null);
+  const deletionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const commitPendingDeletion = useCallback(async (pending: PendingDeletion): Promise<void> => {
+    if (committedDeletionRef.current === pending.id) {
+      return;
+    }
+    committedDeletionRef.current = pending.id;
+    try {
+      if (pending.type === "homework") {
+        await api.deleteHomework(pending.id);
+      } else {
+        await api.deleteSchedulePair(pending.id);
+      }
+    } catch (err) {
+      committedDeletionRef.current = null;
+      if (pending.type === "homework") {
+        setHomeworks((prev) =>
+          prev.some((item) => item.id === pending.id)
+            ? prev
+            : [...prev, pending.item as ApiHomework],
+        );
+      } else {
+        setWeekPairs((prev) =>
+          prev.some((item) => item.id === pending.id)
+            ? prev
+            : [...prev, pending.item as ApiSchedulePair],
+        );
+      }
+      pendingDeletionRef.current = null;
+      setPendingDeletion(null);
+      setSavedMessage(
+        err instanceof Error ? `Не удалось удалить: ${err.message}` : "Не удалось удалить",
+      );
+    }
+  }, []);
+
+  const clearPendingDeletionTimer = useCallback(() => {
+    if (deletionTimerRef.current) {
+      clearTimeout(deletionTimerRef.current);
+      deletionTimerRef.current = null;
+    }
+  }, []);
+
+  const schedulePendingDeletion = useCallback(
+    (pending: PendingDeletion): void => {
+      pendingDeletionRef.current = pending;
+      setPendingDeletion(pending);
+      deletionTimerRef.current = setTimeout(() => {
+        deletionTimerRef.current = null;
+        if (pendingDeletionRef.current?.id === pending.id) {
+          pendingDeletionRef.current = null;
+          setPendingDeletion(null);
+        }
+        void commitPendingDeletion(pending);
+      }, 5000);
+    },
+    [commitPendingDeletion],
+  );
+
+  useEffect(() => {
+    return () => {
+      const pending = pendingDeletionRef.current;
+      if (!pending) {
+        return;
+      }
+      clearPendingDeletionTimer();
+      void commitPendingDeletion(pending);
+    };
+  }, [clearPendingDeletionTimer, commitPendingDeletion]);
+
+  function handleUndoDeletion(): void {
+    if (!pendingDeletion) return;
+    clearPendingDeletionTimer();
+    pendingDeletionRef.current = null;
+    if (pendingDeletion.type === "homework") {
+      setHomeworks((prev) => [...prev, pendingDeletion.item as ApiHomework]);
+    } else {
+      setWeekPairs((prev) => [...prev, pendingDeletion.item as ApiSchedulePair]);
+    }
+    setPendingDeletion(null);
+    setSavedMessage("Удаление отменено");
+  }
+
+  function handleDismissDeletion(): void {
+    if (!pendingDeletion) return;
+    clearPendingDeletionTimer();
+    pendingDeletionRef.current = null;
+    setPendingDeletion(null);
+    void commitPendingDeletion(pendingDeletion);
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -156,7 +264,7 @@ export function ScheduleDashboard(): React.JSX.Element {
       const scope = { group_id: user.group_id || undefined };
       setGroupId(user.group_id || undefined);
       setCanManage(canManageHomework(user));
-      setIsAdmin(user.role === "admin");
+      setUserRole(user?.role ?? null);
       setSubgroup(user.subgroup_number === 2 ? 2 : 1);
 
       if (!user.group_id) {
@@ -248,7 +356,8 @@ export function ScheduleDashboard(): React.JSX.Element {
   const upcomingHomeworks = useMemo(
     () =>
       [...visibleHomeworks]
-        .sort((a, b) => a.deadline.localeCompare(b.deadline))
+        .filter((h) => Boolean(h.deadline))
+        .sort((a, b) => (a.deadline || "").localeCompare(b.deadline || ""))
         .slice(0, 3),
     [visibleHomeworks],
   );
@@ -296,20 +405,29 @@ export function ScheduleDashboard(): React.JSX.Element {
         subgroup: lesson.subgroup,
         dueDate: lesson.homework.dueDate ?? lesson.date,
         description: lesson.homework.description,
+        isPersonal: lesson.homework.isPersonal,
       },
     });
   }
 
   async function handleSave(draft: HomeworkDraft): Promise<void> {
-    const lesson = weekPairs.find((pair) => pair.id === draft.lessonId);
+    const lesson = draft.isPersonal
+      ? undefined
+      : weekPairs.find((pair) => pair.id === draft.lessonId);
     const subject = draft.subject || lesson?.subject || "Домашнее задание";
+    const deadlineVal = draft.noDeadline || !draft.dueDate ? null : deadlineToIso(draft.dueDate);
+    const pairId =
+      !draft.isPersonal && UUID_PATTERN.test(draft.lessonId)
+        ? draft.lessonId
+        : undefined;
     const payload = {
       title: subject,
       description: draft.description,
       subject,
-      deadline: deadlineToIso(draft.dueDate),
+      deadline: deadlineVal,
       subgroup: draft.subgroup === "all" ? null : draft.subgroup,
-      schedule_pair_id: UUID_PATTERN.test(draft.lessonId) ? draft.lessonId : undefined,
+      ...(pairId ? { schedule_pair_id: pairId } : {}),
+      is_personal: draft.isPersonal,
     };
 
     if (draft.id) {
@@ -348,9 +466,22 @@ export function ScheduleDashboard(): React.JSX.Element {
   }
 
   async function handleDelete(homeworkId: string): Promise<void> {
-    await api.deleteHomework(homeworkId);
+    const target = homeworks.find((item) => item.id === homeworkId);
+    if (!target) return;
+
+    if (pendingDeletionRef.current) {
+      clearPendingDeletionTimer();
+      await commitPendingDeletion(pendingDeletionRef.current);
+    }
+
     setHomeworks((prev) => prev.filter((item) => item.id !== homeworkId));
-    setSavedMessage("Задание удалено");
+
+    schedulePendingDeletion({
+      id: homeworkId,
+      type: "homework",
+      item: target,
+      title: `Задание «${target.title || target.subject || "Задание"}» удалено`,
+    });
   }
 
   async function handleSavePair(
@@ -372,9 +503,22 @@ export function ScheduleDashboard(): React.JSX.Element {
   }
 
   async function handleDeletePair(pairId: string): Promise<void> {
-    await api.deleteSchedulePair(pairId);
+    const target = weekPairs.find((p) => p.id === pairId);
+    if (!target) return;
+
+    if (pendingDeletionRef.current) {
+      clearPendingDeletionTimer();
+      await commitPendingDeletion(pendingDeletionRef.current);
+    }
+
     setWeekPairs((prev) => prev.filter((p) => p.id !== pairId));
-    setSavedMessage("Пара удалена из расписания");
+
+    schedulePendingDeletion({
+      id: pairId,
+      type: "pair",
+      item: target,
+      title: `Пара «${target.subject}» удалена`,
+    });
   }
 
   function handleEditPair(lesson: Lesson): void {
@@ -387,12 +531,7 @@ export function ScheduleDashboard(): React.JSX.Element {
   }
 
   async function handleDeletePairFromCard(lesson: Lesson): Promise<void> {
-    if (!window.confirm(`Удалить пару «${lesson.subject}»?`)) return;
-    try {
-      await handleDeletePair(lesson.id);
-    } catch {
-      setSavedMessage("Не удалось удалить пару");
-    }
+    await handleDeletePair(lesson.id);
   }
 
   async function handleImportComplete(): Promise<void> {
@@ -469,6 +608,24 @@ export function ScheduleDashboard(): React.JSX.Element {
             >
               <Plus size={16} strokeWidth={2} />
               Добавить ДЗ
+            </button>
+          </div>
+        ) : userRole && userRole !== "curator" ? (
+          <div className="header-actions">
+            <button
+              className="button button-primary"
+              type="button"
+              onClick={() =>
+                setEditorState({
+                  open: true,
+                  mode: "form",
+                  forcePersonal: true,
+                  initialData: { isPersonal: true },
+                })
+              }
+            >
+              <Plus size={16} strokeWidth={2} />
+              Добавить задачу
             </button>
           </div>
         ) : null}
@@ -726,11 +883,48 @@ export function ScheduleDashboard(): React.JSX.Element {
         </section>
       )}
 
-      {savedMessage ? <div className="toast" role="status">{savedMessage}</div> : null}
+      {pendingDeletion ? (
+        <div
+          className="toast toast-undo"
+          role="status"
+          aria-live="polite"
+        >
+          <span>{pendingDeletion.title}</span>
+          <button
+            type="button"
+            className="button button-sm button-secondary"
+            onClick={handleUndoDeletion}
+          >
+            Отменить
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            style={{
+              background: "transparent",
+              border: "none",
+              color: "inherit",
+              cursor: "pointer",
+              padding: "2px",
+              display: "inline-flex",
+              alignItems: "center",
+            }}
+            aria-label="Закрыть"
+            onClick={handleDismissDeletion}
+          >
+            <X size={16} />
+          </button>
+        </div>
+      ) : savedMessage ? (
+        <div className="toast" role="status">
+          {savedMessage}
+        </div>
+      ) : null}
       <HomeworkEditor
         open={editorState.open}
         lessons={dayLessons}
         initialMode={editorState.mode}
+        forcePersonal={editorState.forcePersonal}
         initialData={editorState.initialData}
         onClose={() => setEditorState({ open: false, mode: "form", initialData: null })}
         onSave={handleSave}
@@ -752,7 +946,7 @@ export function ScheduleDashboard(): React.JSX.Element {
         open={excelModalOpen}
         groupId={groupId}
         groupName={groupName}
-        canPickGroup={isAdmin}
+        canPickGroup={userRole === "admin"}
         onClose={() => setExcelModalOpen(false)}
         onImportComplete={handleImportComplete}
       />

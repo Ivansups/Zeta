@@ -1,7 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 export type ModalProps = {
   open: boolean;
@@ -13,6 +13,11 @@ export type ModalProps = {
   maxWidth?: string;
 };
 
+const FOCUSABLE =
+  'button:not([disabled]), [href], input:not([disabled]), ' +
+  'select:not([disabled]), textarea:not([disabled]), ' +
+  '[tabindex]:not([tabindex="-1"])';
+
 export function Modal({
   open,
   onClose,
@@ -22,18 +27,58 @@ export function Modal({
   footer,
   maxWidth = "540px",
 }: ModalProps): React.JSX.Element | null {
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+
   useEffect(() => {
-    if (!open) return;
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    sheetRef.current?.focus();
+
+    function focusableItems(): HTMLElement[] {
+      return Array.from(
+        sheetRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [],
+      );
+    }
 
     function handleKeyDown(event: KeyboardEvent): void {
       if (event.key === "Escape") {
-        onClose();
+        onCloseRef.current();
+        return;
+      }
+      if (event.key !== "Tab") {
+        return;
+      }
+      const items = focusableItems();
+      if (items.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || active === sheetRef.current)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
       }
     }
 
     document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [open, onClose]);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      previouslyFocused?.focus();
+    };
+  }, [open]);
 
   if (!open) {
     return null;
@@ -51,7 +96,12 @@ export function Modal({
         }
       }}
     >
-      <div className="modal-sheet" style={{ maxWidth }}>
+      <div
+        className="modal-sheet"
+        ref={sheetRef}
+        tabIndex={-1}
+        style={{ maxWidth }}
+      >
         <div className="modal-header">
           <div>
             {eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}

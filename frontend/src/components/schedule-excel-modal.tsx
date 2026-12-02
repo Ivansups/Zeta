@@ -335,20 +335,7 @@ export function ScheduleExcelModal({
       maxWidth="680px"
     >
         {error ? (
-          <div
-            className="error-banner"
-            style={{
-              padding: "10px 14px",
-              background: "rgba(239, 68, 68, 0.1)",
-              color: "#dc2626",
-              borderRadius: "8px",
-              marginBottom: "16px",
-              fontSize: "14px",
-              display: "flex",
-              alignItems: "center",
-              gap: "8px",
-            }}
-          >
+          <div className="error-banner" role="alert">
             <AlertCircle size={16} />
             {error}
           </div>
@@ -407,7 +394,7 @@ export function ScheduleExcelModal({
         {!parseResult && !parsing && !inspecting && !inspection ? (
           <div
             style={{
-              border: "2px dashed var(--border-color, #e2e8f0)",
+              border: "2px dashed var(--border)",
               borderRadius: "12px",
               padding: "32px 20px",
               textAlign: "center",
@@ -415,15 +402,15 @@ export function ScheduleExcelModal({
               flexDirection: "column",
               alignItems: "center",
               gap: "12px",
-              background: "var(--card-bg, #ffffff)",
+              background: "var(--surface)",
             }}
           >
-            <FileSpreadsheet size={40} strokeWidth={1.5} color="var(--primary, #3b82f6)" />
+            <FileSpreadsheet size={40} strokeWidth={1.5} color="var(--primary)" />
             <div>
               <p style={{ fontWeight: 600, marginBottom: "4px" }}>
                 Выберите файл расписания в формате Excel
               </p>
-              <p style={{ fontSize: "13px", color: "var(--muted, #64748b)" }}>
+              <p style={{ fontSize: "13px", color: "var(--muted)" }}>
                 Поддерживаются факультетские таблицы со сложной сеткой (числитель/знаменатель, подгруппы)
               </p>
             </div>
@@ -448,10 +435,10 @@ export function ScheduleExcelModal({
             <Loader2
               size={36}
               className="animate-spin"
-              style={{ margin: "0 auto 12px", color: "var(--primary, #3b82f6)" }}
+              style={{ margin: "0 auto 12px", color: "var(--primary)" }}
             />
             <p style={{ fontWeight: 500 }}>Читаем шапку файла…</p>
-            <p style={{ fontSize: "13px", color: "var(--muted, #64748b)" }}>
+            <p style={{ fontSize: "13px", color: "var(--muted)" }}>
               Ищем листы, курсы и группы
             </p>
           </div>
@@ -459,7 +446,7 @@ export function ScheduleExcelModal({
 
         {inspection && selection && !parseResult && !parsing ? (
           <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-            <p style={{ fontSize: "13px", color: "var(--muted, #64748b)" }}>
+            <p style={{ fontSize: "13px", color: "var(--muted)" }}>
               Выберите лист, курс и группу — парсер обработает только её колонки.
             </p>
             <label style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
@@ -555,10 +542,10 @@ export function ScheduleExcelModal({
             <Loader2
               size={36}
               className="animate-spin"
-              style={{ margin: "0 auto 12px", color: "var(--primary, #3b82f6)" }}
+              style={{ margin: "0 auto 12px", color: "var(--primary)" }}
             />
             <p style={{ fontWeight: 500 }}>Анализируем сетку расписания и ячейки…</p>
-            <p style={{ fontSize: "13px", color: "var(--muted, #64748b)" }}>
+            <p style={{ fontSize: "13px", color: "var(--muted)" }}>
               Распознаём предметы, преподавателей и аудитории
             </p>
           </div>
@@ -571,26 +558,26 @@ export function ScheduleExcelModal({
                 display: "grid",
                 gridTemplateColumns: "1fr 1fr 1fr",
                 gap: "12px",
-                background: "var(--surface-color, #f8fafc)",
+                background: "var(--surface-muted)",
                 padding: "16px",
                 borderRadius: "12px",
               }}
             >
               <div>
-                <p style={{ fontSize: "12px", color: "var(--muted, #64748b)" }}>Распознано пар</p>
-                <strong style={{ fontSize: "20px", color: "#16a34a" }}>
+                <p style={{ fontSize: "12px", color: "var(--muted)" }}>Распознано пар</p>
+                <strong style={{ fontSize: "20px", color: "var(--accent-green)" }}>
                   {parseResult.lessons.length}
                 </strong>
               </div>
               <div>
-                <p style={{ fontSize: "12px", color: "var(--muted, #64748b)" }}>Спорных ячеек</p>
-                <strong style={{ fontSize: "20px", color: unresolvedList.length > 0 ? "#eab308" : "inherit" }}>
+                <p style={{ fontSize: "12px", color: "var(--muted)" }}>Спорных ячеек</p>
+                <strong style={{ fontSize: "20px", color: unresolvedList.length > 0 ? "var(--accent-amber)" : "inherit" }}>
                   {unresolvedList.length}
                 </strong>
               </div>
               <div>
-                <p style={{ fontSize: "12px", color: "var(--muted, #64748b)" }}>Доразмечено вручную</p>
-                <strong style={{ fontSize: "20px", color: "#2563eb" }}>
+                <p style={{ fontSize: "12px", color: "var(--muted)" }}>Доразмечено вручную</p>
+                <strong style={{ fontSize: "20px", color: "var(--primary)" }}>
                   {manuallyResolved.length}
                 </strong>
               </div>
@@ -600,10 +587,10 @@ export function ScheduleExcelModal({
               <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                   <h3 style={{ fontSize: "15px", fontWeight: 600, display: "flex", alignItems: "center", gap: "6px" }}>
-                    <AlertCircle size={16} color="#eab308" />
+                    <AlertCircle size={16} color="var(--accent-amber)" />
                     Спорные / нераспознанные ячейки ({unresolvedList.length})
                   </h3>
-                  <span style={{ fontSize: "12px", color: "var(--muted, #64748b)" }}>
+                  <span style={{ fontSize: "12px", color: "var(--muted)" }}>
                     Выберите предмет и параметры или пропустите
                   </span>
                 </div>
@@ -614,20 +601,20 @@ export function ScheduleExcelModal({
                       key={`unresolved-${idx}-${item.raw_text}`}
                       style={{
                         padding: "12px",
-                        border: "1px solid var(--border-color, #e2e8f0)",
+                        border: "1px solid var(--border)",
                         borderRadius: "8px",
-                        background: "var(--card-bg, #ffffff)",
+                        background: "var(--surface)",
                       }}
                     >
                       <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" }}>
-                        <span style={{ fontSize: "12px", fontWeight: 600, color: "var(--primary, #3b82f6)" }}>
+                        <span style={{ fontSize: "12px", fontWeight: 600, color: "var(--primary)" }}>
                           {item.day_of_week}, пара {item.pair_number} ({item.start_time}–{item.end_time})
                         </span>
-                        <span style={{ fontSize: "12px", color: "var(--muted, #64748b)" }}>
+                        <span style={{ fontSize: "12px", color: "var(--muted)" }}>
                           Группа: {item.group}
                         </span>
                       </div>
-                      <p style={{ fontSize: "13px", background: "var(--surface-color, #f1f5f9)", padding: "6px 10px", borderRadius: "6px", marginBottom: "10px", fontStyle: "italic" }}>
+                      <p style={{ fontSize: "13px", background: "var(--surface-muted)", padding: "6px 10px", borderRadius: "6px", marginBottom: "10px", fontStyle: "italic" }}>
                         Исходный текст: «{item.raw_text}»
                       </p>
 
@@ -701,8 +688,8 @@ export function ScheduleExcelModal({
                   alignItems: "center",
                   gap: "8px",
                   padding: "12px",
-                  background: "rgba(34, 197, 94, 0.1)",
-                  color: "#16a34a",
+                  background: "var(--accent-green-soft)",
+                  color: "var(--accent-green)",
                   borderRadius: "8px",
                   fontSize: "14px",
                 }}

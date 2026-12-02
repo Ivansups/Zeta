@@ -380,6 +380,13 @@ a {
   box-shadow: none;
 }
 
+.button-sm {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 12px;
+  gap: 5px;
+}
+
 .assistant-button {
   color: var(--accent-violet);
 }
@@ -1174,6 +1181,19 @@ a {
   gap: 20px;
 }
 
+.error-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-md);
+  background: var(--danger-soft);
+  color: var(--danger);
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  font-size: 14px;
+}
+
 .modal-body {
   flex: 1 1 auto;
   min-height: 0;
@@ -1265,9 +1285,13 @@ a {
   color: var(--foreground);
 }
 
-.field-label > span {
+.field-label > span,
+.field-label-text {
   display: block;
+  font-size: 13px;
+  font-weight: 600;
   margin-bottom: 6px;
+  color: var(--foreground);
 }
 
 .input-text,
@@ -1281,6 +1305,13 @@ a {
   color: var(--foreground);
   font-size: 14px;
   padding: 0 12px;
+}
+
+textarea.input-text {
+  height: auto;
+  min-height: 92px;
+  padding: 10px 12px;
+  resize: vertical;
 }
 
 .input-select {
@@ -1501,6 +1532,7 @@ a {
   z-index: 60;
   right: 24px;
   bottom: 24px;
+  max-width: min(440px, calc(100vw - 48px));
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--foreground);
@@ -1510,6 +1542,12 @@ a {
   font-weight: 500;
   padding: 12px 18px;
   animation: toast-in var(--duration-enter) var(--ease-bounce);
+}
+
+.toast-undo {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
 }
 
 /* =========================================================
@@ -1988,13 +2026,13 @@ a {
   font-weight: 600;
   padding: 2px 8px;
   border-radius: var(--radius-full);
-  background: rgba(59, 130, 246, 0.12);
-  color: var(--accent-blue, #3b82f6);
+  background: var(--accent-blue-soft);
+  color: var(--accent-blue);
 }
 
 .calendar-reset-btn {
   font-size: 12px;
-  color: var(--accent-blue, #3b82f6);
+  color: var(--accent-blue);
   background: none;
   border: none;
   cursor: pointer;
@@ -2014,8 +2052,8 @@ a {
 }
 
 .kanban-column.is-today {
-  border-color: var(--accent-blue, #3b82f6);
-  box-shadow: 0 0 0 1px var(--accent-blue, #3b82f6);
+  border-color: var(--accent-blue);
+  box-shadow: 0 0 0 1px var(--accent-blue);
 }
 
 .homework-board-summary {
@@ -2046,6 +2084,39 @@ a {
 
 .kanban-grid.is-calendar {
   grid-template-columns: repeat(var(--kanban-cols, 7), minmax(260px, 1fr));
+}
+
+.homework-backlog {
+  margin-top: 18px;
+}
+
+.homework-backlog-toggle {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-muted);
+  color: var(--foreground);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.homework-backlog-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.calendar-backlog-hint {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 13px;
 }
 
 .kanban-column {
@@ -2131,10 +2202,179 @@ a {
 
 .homework-kind {
   color: var(--card-accent);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+
+.homework-badge-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.homework-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+}
+
+.homework-badge-personal {
+  background: var(--accent-violet-soft);
+  color: var(--accent-violet);
+}
+
+.homework-badge-pending {
+  background: var(--accent-amber-soft);
+  color: var(--accent-amber);
+}
+
+.homework-badge-rejected {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.homework-badge-recalled {
+  background: var(--surface-muted);
+  color: var(--muted);
+}
+
+.homework-card-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 10px 0 6px;
+}
+
+.homework-complete-toggle {
+  padding: 0;
+  margin-top: 2px;
+  flex-shrink: 0;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.homework-complete-toggle.is-completed {
+  color: var(--accent-green);
+}
+
+.homework-rejection-note {
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--danger-border);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.homework-participants {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-soft);
+  font-size: 12px;
+}
+
+.homework-participants-label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.homework-participants-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.participant-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: default;
+}
+
+.participant-chip:not(:disabled) {
+  cursor: pointer;
+}
+
+.participant-chip.is-submitted {
+  border-color: var(--accent-green-border);
+  background: var(--accent-green-soft);
+  color: var(--accent-green);
+}
+
+.homework-card-footer-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.homework-card-footer-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.homework-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  border-top: 1px solid var(--border-soft);
+  padding-top: 8px;
+}
+
+.moderation-reject-box {
+  padding: 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--danger-border);
+  background: var(--danger-soft);
+}
+
+.editor-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+
+.editor-deadline-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.editor-checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.editor-checkbox-label.is-muted {
+  color: var(--muted);
 }
 
 .homework-date,
@@ -2147,11 +2387,17 @@ a {
 }
 
 .homework-card h3 {
+  flex: 1;
   font-size: 15px;
   font-weight: 600;
   line-height: 1.35;
-  margin: 10px 0 6px;
+  margin: 0;
   color: var(--foreground);
+}
+
+.homework-card h3.is-completed {
+  text-decoration: line-through;
+  opacity: 0.6;
 }
 
 .homework-description {
