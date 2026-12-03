@@ -161,6 +161,43 @@ describe("HomeworkEditor", () => {
     });
   });
 
+  it("defaults the subgroup to the whole group for a lesson bound to a subgroup", async () => {
+    const user = userEvent.setup();
+    const programmingLesson = testLessons.find((lesson) =>
+      lesson.id.startsWith("python"),
+    );
+
+    render(
+      <HomeworkEditor
+        open
+        lessons={programmingLesson ? [programmingLesson] : testLessons}
+        onClose={jest.fn()}
+        onSave={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("combobox", { name: "Подгруппа" })).toHaveTextContent(
+      "Вся группа",
+    );
+  });
+
+  it("keeps the whole group when switching to a lesson of another subgroup", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <HomeworkEditor open lessons={testLessons} onClose={jest.fn()} onSave={jest.fn()} />,
+    );
+
+    await user.click(screen.getByRole("combobox", { name: "Пара" }));
+    await user.click(
+      screen.getByRole("option", { name: "Программирование на Python (Лабораторная)" }),
+    );
+
+    expect(screen.getByRole("combobox", { name: "Подгруппа" })).toHaveTextContent(
+      "Вся группа",
+    );
+  });
+
   it("validates empty prompt in assistant mode", async () => {
     const user = userEvent.setup();
     const onSave = jest.fn();
