@@ -337,21 +337,30 @@ function scheduleImportQuery(scope: ApiScheduleImportScope): string {
   return `?${query.toString()}`;
 }
 
-export const api = {
-  async getMe(): Promise<ApiUser | null> {
-    try {
-      const res = await request(
-        "/api/auth/me",
-        { method: "GET" },
-        { skipAuthRedirect: true },
-      );
-      if (res.status === 401) {
-        return null;
-      }
-      return await handleResponse<ApiUser>(res);
-    } catch {
+async function fetchMe(): Promise<ApiUser | null> {
+  try {
+    const res = await request(
+      "/api/auth/me",
+      { method: "GET" },
+      { skipAuthRedirect: true },
+    );
+    if (res.status === 401) {
       return null;
     }
+    return await handleResponse<ApiUser>(res);
+  } catch {
+    return null;
+  }
+}
+
+let meInFlight: Promise<ApiUser | null> | null = null;
+
+export const api = {
+  async getMe(): Promise<ApiUser | null> {
+    meInFlight ??= fetchMe().finally(() => {
+      meInFlight = null;
+    });
+    return meInFlight;
   },
 
   async createGroup(data: { name: string; faculty?: string; university?: string }): Promise<ApiGroup> {

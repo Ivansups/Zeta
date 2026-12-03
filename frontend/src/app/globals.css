@@ -1162,7 +1162,9 @@ a {
   flex-direction: column;
   width: 100%;
   max-width: 540px;
-  max-height: calc(100dvh - 48px);
+  /* Telegram reports the visible viewport itself: with the on-screen keyboard
+     open 100dvh is taller than what the user can see. */
+  max-height: calc(min(100dvh, var(--tg-viewport-stable-height, 100dvh)) - 48px);
   min-height: 0;
   overflow: hidden;
   border: 1px solid var(--border);
@@ -1201,6 +1203,7 @@ a {
   overscroll-behavior: contain;
   margin-top: 16px;
   padding-right: 4px;
+  padding-bottom: 8px;
 }
 
 .modal-body > form {
@@ -2371,6 +2374,16 @@ textarea.input-text {
   gap: 6px;
   cursor: pointer;
   font-size: 13px;
+}
+
+/* The shared .editor-form input rule stretches fields to full width. */
+.editor-checkbox-label input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--primary);
 }
 
 .editor-checkbox-label.is-muted {
