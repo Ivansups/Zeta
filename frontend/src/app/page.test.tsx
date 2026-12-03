@@ -1,13 +1,14 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { api } from "@/lib/api";
+import { api, redirectToLogin } from "@/lib/api";
 import { apiPair, apiUser } from "@/lib/test-fixtures";
 import { currentDayName } from "@/lib/week";
 
 import Home from "./page";
 
 jest.mock("@/lib/api", () => ({
+  redirectToLogin: jest.fn(),
   api: {
     getMe: jest.fn(),
     getDaySchedule: jest.fn(),
@@ -69,7 +70,15 @@ describe("Home", () => {
     ).toBeGreaterThan(0);
   });
 
-  it("shows the Telegram login prompt for an anonymous visitor", async () => {
+  it("loads the profile once for the shell and the page", async () => {
+    render(<Home />);
+
+    await screen.findByRole("heading", { name: "Математический анализ" });
+
+    expect(mockedApi.getMe).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends an anonymous visitor to login and still shows the prompt", async () => {
     mockedApi.getMe.mockResolvedValue(null);
 
     render(<Home />);
@@ -77,5 +86,6 @@ describe("Home", () => {
     expect(
       (await screen.findAllByRole("link", { name: /Войти через Telegram/i })).length,
     ).toBeGreaterThan(0);
+    await waitFor(() => expect(redirectToLogin).toHaveBeenCalled());
   });
 });

@@ -21,6 +21,7 @@ import { HomeworkDescription } from "@/components/homework-description";
 import { HomeworkEditor } from "@/components/homework-editor";
 import {
   api,
+  redirectToLogin,
   type ApiHomework,
   type ApiSchedulePair,
 } from "@/lib/api";
@@ -40,6 +41,7 @@ import { addDays, currentDayName, formatDayCaption } from "@/lib/week";
 
 import { HomeworkModerationModal } from "./homework-moderation-modal";
 import { OnboardingCard } from "./onboarding-card";
+import { useUser } from "./user-provider";
 
 function homeworksLabel(count: number): string {
   const mod10 = count % 10;
@@ -344,14 +346,14 @@ function HomeworkCard({
 
 /** Kanban and calendar board for group and personal homework tasks. */
 export function HomeworkBoard(): React.JSX.Element {
+  const { user } = useUser();
   const [viewMode, setViewMode] = useState<HomeworkViewMode>("timeline");
-  const [subgroup, setSubgroup] = useState<Subgroup | "all">(1);
+  const [subgroupChoice, setSubgroupChoice] = useState<Subgroup | "all" | null>(
+    null,
+  );
   const [weekOffset, setWeekOffset] = useState<number>(0);
   const [homeworks, setHomeworks] = useState<ApiHomework[] | null>(null);
   const [pairs, setPairs] = useState<ApiSchedulePair[]>([]);
-  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
-  const [userRole, setUserRole] = useState<string | null>(null);
-  const [canManage, setCanManage] = useState<boolean>(false);
   const [moderatingHomework, setModeratingHomework] =
     useState<ApiHomework | null>(null);
   const [editorState, setEditorState] = useState<{
@@ -371,7 +373,13 @@ export function HomeworkBoard(): React.JSX.Element {
   const [backlogOpen, setBacklogOpen] = useState(true);
   const [actionError, setActionError] = useState("");
   const [loaded, setLoaded] = useState(false);
-  const [needsOnboarding, setNeedsOnboarding] = useState(false);
+
+  const currentUserId = user?.id ?? null;
+  const userRole = user?.role ?? null;
+  const canManage = user ? canManageHomework(user) : false;
+  const subgroup =
+    subgroupChoice ?? (user?.subgroup_number === 2 ? 2 : 1);
+  const needsOnboarding = Boolean(user && !user.group_id);
 
   const today = useMemo(() => new Date(), []);
   const timelineColumns = useMemo(() => buildHomeworkColumns(today), [today]);
@@ -397,20 +405,15 @@ export function HomeworkBoard(): React.JSX.Element {
   useEffect(() => {
     let cancelled = false;
     async function load(): Promise<void> {
-      // Profile, homework and pairs are independent: ask for all three at once.
-      const [me, list, weekPairs] = await Promise.all([
-        api.getMe(),
+      // The homework and schedule endpoints take the group from the token, so
+      // both requests start immediately, in parallel with the shared profile.
+      const [list, weekPairs] = await Promise.all([
         api.getHomeworks().catch(() => [] as ApiHomework[]),
         api.getWeekSchedule().catch(() => [] as ApiSchedulePair[]),
       ]);
-      if (cancelled || !me) {
+      if (cancelled) {
         return;
       }
-      setCurrentUserId(me.id);
-      setUserRole(me.role);
-      setCanManage(canManageHomework(me));
-      setSubgroup(me.subgroup_number === 2 ? 2 : 1);
-      setNeedsOnboarding(!me.group_id);
       setHomeworks(list);
       setPairs(weekPairs);
       setLoaded(true);
@@ -420,6 +423,16 @@ export function HomeworkBoard(): React.JSX.Element {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (user === undefined) {
+      return;
+    }
+    if (user === null) {
+      redirectToLogin();
+      return;
+    }
+  }, [user]);
 
   function openEditModal(homework: ApiHomework): void {
     setEditorState({
@@ -699,21 +712,21 @@ export function HomeworkBoard(): React.JSX.Element {
             <button
               className={subgroup === "all" ? "is-active" : ""}
               type="button"
-              onClick={() => setSubgroup("all")}
+              onClick={() => setSubgroupChoice("all")}
             >
               Все
             </button>
             <button
               className={subgroup === 1 ? "is-active" : ""}
               type="button"
-              onClick={() => setSubgroup(1)}
+              onClick={() => setSubgroupChoice(1)}
             >
               Подгруппа 1
             </button>
             <button
               className={subgroup === 2 ? "is-active" : ""}
               type="button"
-              onClick={() => setSubgroup(2)}
+              onClick={() => setSubgroupChoice(2)}
             >
               Подгруппа 2
             </button>
