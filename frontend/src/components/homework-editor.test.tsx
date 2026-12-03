@@ -161,39 +161,43 @@ describe("HomeworkEditor", () => {
     });
   });
 
-  it("defaults the subgroup to the whole group for a lesson bound to a subgroup", async () => {
-    const programmingLesson = testLessons.find((lesson) =>
-      lesson.id.startsWith("python"),
+  it("prefills the subgroup of the lesson the editor was opened from", async () => {
+    const algorithmsLesson = testLessons.find((lesson) =>
+      lesson.id.startsWith("algorithms"),
     );
 
     render(
       <HomeworkEditor
         open
-        lessons={programmingLesson ? [programmingLesson] : testLessons}
+        lessons={algorithmsLesson ? [algorithmsLesson] : testLessons}
         onClose={jest.fn()}
         onSave={jest.fn()}
       />,
     );
 
     expect(screen.getByRole("combobox", { name: "Подгруппа" })).toHaveTextContent(
-      "Вся группа",
+      "Подгруппа 2",
     );
   });
 
-  it("keeps the whole group when switching to a lesson of another subgroup", async () => {
+  it("follows the subgroup when switching to a lesson of another subgroup", async () => {
     const user = userEvent.setup();
 
     render(
       <HomeworkEditor open lessons={testLessons} onClose={jest.fn()} onSave={jest.fn()} />,
     );
 
+    expect(screen.getByRole("combobox", { name: "Подгруппа" })).toHaveTextContent(
+      "Вся группа",
+    );
+
     await user.click(screen.getByRole("combobox", { name: "Пара" }));
     await user.click(
-      screen.getByRole("option", { name: "Программирование на Python (Лабораторная)" }),
+      screen.getByRole("option", { name: "Алгоритмы и структуры данных (Практика)" }),
     );
 
     expect(screen.getByRole("combobox", { name: "Подгруппа" })).toHaveTextContent(
-      "Вся группа",
+      "Подгруппа 2",
     );
   });
 
