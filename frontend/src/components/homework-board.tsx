@@ -397,32 +397,23 @@ export function HomeworkBoard(): React.JSX.Element {
   useEffect(() => {
     let cancelled = false;
     async function load(): Promise<void> {
-      const me = await api.getMe();
-      if (cancelled) {
-        return;
-      }
-      if (me) {
-        setCurrentUserId(me.id);
-        setUserRole(me.role);
-        setCanManage(canManageHomework(me));
-        setSubgroup(me.subgroup_number === 2 ? 2 : 1);
-      }
-      if (me && !me.group_id) {
-        setNeedsOnboarding(true);
-        setLoaded(true);
-        return;
-      }
-      const [list, weekPairs] = await Promise.all([
+      // Profile, homework and pairs are independent: ask for all three at once.
+      const [me, list, weekPairs] = await Promise.all([
+        api.getMe(),
         api.getHomeworks().catch(() => [] as ApiHomework[]),
-        api
-          .getWeekSchedule(me?.group_id ? { group_id: me.group_id } : {})
-          .catch(() => [] as ApiSchedulePair[]),
+        api.getWeekSchedule().catch(() => [] as ApiSchedulePair[]),
       ]);
-      if (!cancelled) {
-        setHomeworks(list);
-        setPairs(weekPairs);
-        setLoaded(true);
+      if (cancelled || !me) {
+        return;
       }
+      setCurrentUserId(me.id);
+      setUserRole(me.role);
+      setCanManage(canManageHomework(me));
+      setSubgroup(me.subgroup_number === 2 ? 2 : 1);
+      setNeedsOnboarding(!me.group_id);
+      setHomeworks(list);
+      setPairs(weekPairs);
+      setLoaded(true);
     }
     void load();
     return () => {

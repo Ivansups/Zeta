@@ -10,7 +10,8 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.auth.dependencies import RequireHelper
+from backend.auth.dependencies import RequireHelper, get_optional_user
+from backend.auth.models import User
 from backend.db.session import get_session
 from backend.schedule.db_models import SchedulePair
 from backend.schedule.dependencies import get_llm_fallback_service
@@ -36,6 +37,26 @@ def _notes_to_list(notes: list[str] | str | None) -> list[str]:
     if isinstance(notes, str):
         return [note.strip() for note in notes.split(",") if note.strip()]
     return []
+
+
+def _scoped_group(
+    group_id: uuid.UUID | None,
+    group_name: str | None,
+    user: User | None,
+) -> tuple[uuid.UUID | None, str | None]:
+    """Prefer an explicit group; otherwise read the signed-in user's own group.
+
+    Lets the dashboard ask for its week without waiting for ``/auth/me`` first,
+    while anonymous callers (the bot) still have to address a group explicitly.
+    """
+    if group_id or group_name:
+        return group_id, group_name
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Either group_id or group_name must be provided",
+        )
+    return user.group_id, None
 
 
 def _map_pair_to_read(pair: SchedulePair) -> SchedulePairRead:
@@ -208,17 +229,16 @@ async def import_schedule_workbook(
 async def get_day_schedule(
     session: Annotated[AsyncSession, Depends(get_session)],
     day: Annotated[str, Query(description="Day of week (e.g. 'Понедельник')")],
+    current_user: Annotated[User | None, Depends(get_optional_user)],
     group_id: Annotated[uuid.UUID | None, Query(description="Group ID")] = None,
     group_name: Annotated[str | None, Query(description="Group name")] = None,
     subgroup: Annotated[int | None, Query(description="Subgroup (1 or 2)")] = None,
     parity: Annotated[str | None, Query(description="Week parity")] = None,
 ) -> list[SchedulePairRead]:
     """Retrieve schedule pairs for a single day with subgroup filtering."""
-    if not group_id and not group_name:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Either group_id or group_name must be provided",
-        )
+    group_id, group_name = _scoped_group(group_id, group_name, current_user)
+    if group_id is None and group_name is None:
+        return []
 
     storage_service = ScheduleStorageService(session=session)
     pairs = await storage_service.get_day_schedule(
@@ -234,17 +254,16 @@ async def get_day_schedule(
 @router.get("/week", response_model=list[SchedulePairRead])
 async def get_week_schedule(
     session: Annotated[AsyncSession, Depends(get_session)],
+    current_user: Annotated[User | None, Depends(get_optional_user)],
     group_id: Annotated[uuid.UUID | None, Query(description="Group ID")] = None,
     group_name: Annotated[str | None, Query(description="Group name")] = None,
     subgroup: Annotated[int | None, Query(description="Subgroup (1 or 2)")] = None,
     parity: Annotated[str | None, Query(description="Week parity filter")] = None,
 ) -> list[SchedulePairRead]:
     """Retrieve full weekly schedule grid for a group with subgroup filtering."""
-    if not group_id and not group_name:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Either group_id or group_name must be provided",
-        )
+    group_id, group_name = _scoped_group(group_id, group_name, current_user)
+    if group_id is None and group_name is None:
+        return []
 
     storage_service = ScheduleStorageService(session=session)
     pairs = await storage_service.get_week_schedule(

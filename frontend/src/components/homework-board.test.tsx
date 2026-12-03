@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { api } from "@/lib/api";
@@ -135,6 +135,26 @@ afterEach(() => {
 });
 
 describe("HomeworkBoard", () => {
+  it("starts the homework requests before the profile arrives", async () => {
+    let resolveMe: (user: Awaited<ReturnType<typeof api.getMe>>) => void = () => {};
+    mockedApi.getMe.mockReturnValue(
+      new Promise((resolve) => {
+        resolveMe = resolve;
+      }),
+    );
+
+    render(<HomeworkBoard />);
+
+    await waitFor(() => {
+      expect(mockedApi.getHomeworks).toHaveBeenCalledWith();
+      expect(mockedApi.getWeekSchedule).toHaveBeenCalledWith();
+    });
+
+    await act(async () => {
+      resolveMe(apiUser({ id: "me", role: "elder" }));
+    });
+  });
+
   it("groups homeworks into overdue, today, tomorrow, later and backlog columns", async () => {
     render(<HomeworkBoard />);
 
@@ -574,7 +594,7 @@ describe("HomeworkBoard", () => {
     expect(
       await screen.findByRole("heading", { name: "Настройте учебную группу" }),
     ).toBeInTheDocument();
-    expect(mockedApi.getHomeworks).not.toHaveBeenCalled();
+    expect(mockedApi.getHomeworks).toHaveBeenCalled();
   });
 
   it("lets students create a personal task from the board while hiding creation from curators", async () => {
