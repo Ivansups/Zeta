@@ -251,7 +251,7 @@ function refreshSession(): Promise<boolean> {
   return refreshInFlight;
 }
 
-function redirectToLogin(): void {
+export function redirectToLogin(): void {
   if (
     typeof window !== "undefined" &&
     !window.location.pathname.startsWith("/login")
