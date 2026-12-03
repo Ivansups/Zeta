@@ -398,7 +398,7 @@ export const api = {
     group_id?: string;
     subgroup?: number;
     parity?: string;
-  }): Promise<ApiSchedulePair[]> {
+  } = {}): Promise<ApiSchedulePair[]> {
     const query = new URLSearchParams();
     if (params.group_name) query.set("group_name", params.group_name);
     if (params.group_id) query.set("group_id", params.group_id);

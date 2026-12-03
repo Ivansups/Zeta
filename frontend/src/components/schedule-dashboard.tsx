@@ -253,35 +253,22 @@ export function ScheduleDashboard(): React.JSX.Element {
     let cancelled = false;
 
     async function loadData(): Promise<void> {
-      const user = await api.getMe();
-      if (cancelled) {
-        return;
-      }
-      if (!user) {
+      // The week and homework endpoints take the group from the access token,
+      // so the profile no longer blocks them: one round trip instead of two.
+      const [user, weekPairs_, homeworkList] = await Promise.all([
+        api.getMe(),
+        api.getWeekSchedule().catch(() => [] as ApiSchedulePair[]),
+        api.getHomeworks().catch(() => [] as ApiHomework[]),
+      ]);
+      if (cancelled || !user) {
         return;
       }
 
-      const scope = { group_id: user.group_id || undefined };
       setGroupId(user.group_id || undefined);
       setCanManage(canManageHomework(user));
       setUserRole(user?.role ?? null);
       setSubgroup(user.subgroup_number === 2 ? 2 : 1);
-
-      if (!user.group_id) {
-        setHasGroup(false);
-        setLoaded(true);
-        return;
-      }
-      setHasGroup(true);
-
-      const [weekPairs_, homeworkList] = await Promise.all([
-        api.getWeekSchedule(scope).catch(() => []),
-        api.getHomeworks({ group_id: scope.group_id }).catch(() => []),
-      ]);
-      if (cancelled) {
-        return;
-      }
-
+      setHasGroup(Boolean(user.group_id));
       setWeekPairs(weekPairs_);
       setHomeworks(homeworkList);
       // The group name comes from the user's profile: an empty week has no

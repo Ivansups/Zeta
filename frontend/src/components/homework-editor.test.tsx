@@ -162,7 +162,6 @@ describe("HomeworkEditor", () => {
   });
 
   it("defaults the subgroup to the whole group for a lesson bound to a subgroup", async () => {
-    const user = userEvent.setup();
     const programmingLesson = testLessons.find((lesson) =>
       lesson.id.startsWith("python"),
     );

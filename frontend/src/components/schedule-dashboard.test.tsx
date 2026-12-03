@@ -115,6 +115,26 @@ afterEach(() => {
 });
 
 describe("ScheduleDashboard", () => {
+  it("starts the week and homework requests before the profile arrives", async () => {
+    let resolveMe: (user: Awaited<ReturnType<typeof api.getMe>>) => void = () => {};
+    mockedApi.getMe.mockReturnValue(
+      new Promise((resolve) => {
+        resolveMe = resolve;
+      }),
+    );
+
+    render(<ScheduleDashboard />);
+
+    await waitFor(() => {
+      expect(mockedApi.getWeekSchedule).toHaveBeenCalledWith();
+      expect(mockedApi.getHomeworks).toHaveBeenCalledWith();
+    });
+
+    await act(async () => {
+      resolveMe(apiUser({ id: "me", role: "elder", group_id: "group-1" }));
+    });
+  });
+
   it("renders schedule from the API and shows lessons without homework", async () => {
     render(<ScheduleDashboard />);
 
@@ -438,7 +458,6 @@ describe("ScheduleDashboard", () => {
     expect(
       await screen.findByRole("heading", { name: "Настройте учебную группу" }),
     ).toBeInTheDocument();
-    expect(mockedApi.getWeekSchedule).not.toHaveBeenCalled();
     expect(
       screen.queryByRole("heading", { name: "Расписание" }),
     ).not.toBeInTheDocument();
