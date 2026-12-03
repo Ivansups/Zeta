@@ -55,7 +55,7 @@ function HomeworkEditorForm({
   const [lessonId, setLessonId] = useState(initialData?.lessonId ?? defaultLesson?.id ?? "");
   const [subject, setSubject] = useState(initialData?.subject ?? "");
   const [subgroup, setSubgroup] = useState<Subgroup | "all">(
-    initialData?.subgroup ?? "all",
+    initialData?.subgroup ?? defaultLesson?.subgroup ?? "all",
   );
   const [dueDate, setDueDate] = useState(
     initialData?.dueDate ?? defaultLesson?.date ?? "",
@@ -88,6 +88,9 @@ function HomeworkEditorForm({
       const lesson = lessons.find((item) => item.id === newLessonId);
       if (lesson) {
         setDueDate(lesson.date);
+        if (lesson.subgroup !== "all") {
+          setSubgroup(lesson.subgroup);
+        }
       }
     }
   }
