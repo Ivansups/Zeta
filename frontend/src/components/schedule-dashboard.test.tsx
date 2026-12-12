@@ -323,6 +323,7 @@ describe("ScheduleDashboard", () => {
     // Undo toast is visible with close and undo buttons
     expect(screen.getByText(/Задание.*удалено/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Отменить" })).toBeInTheDocument();
+    expect(document.querySelector(".toast-undo-ring")).toBeInTheDocument();
 
     // Closing the toast commits deletion immediately
     await user.click(screen.getByRole("button", { name: "Закрыть" }));

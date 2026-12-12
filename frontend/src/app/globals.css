@@ -1671,6 +1671,34 @@ textarea.input-text {
   gap: 12px;
 }
 
+.toast-undo-ring {
+  flex: 0 0 auto;
+  transform: rotate(-90deg);
+}
+
+.toast-undo-ring-track {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  opacity: 0.22;
+}
+
+.toast-undo-ring-fill {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 47.12;
+  stroke-dashoffset: 0;
+  animation: toast-undo-countdown 5s linear forwards;
+}
+
+@keyframes toast-undo-countdown {
+  to {
+    stroke-dashoffset: 47.12;
+  }
+}
+
 /* =========================================================
    Login Page (Focused Telegram Screen)
    ========================================================= */

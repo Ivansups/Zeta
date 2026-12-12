@@ -919,10 +919,21 @@ export function ScheduleDashboard(): React.JSX.Element {
 
       {pendingDeletion ? (
         <div
+          key={pendingDeletion.id}
           className="toast toast-undo"
           role="status"
           aria-live="polite"
         >
+          <svg
+            className="toast-undo-ring"
+            viewBox="0 0 20 20"
+            width="20"
+            height="20"
+            aria-hidden="true"
+          >
+            <circle className="toast-undo-ring-track" cx="10" cy="10" r="7.5" />
+            <circle className="toast-undo-ring-fill" cx="10" cy="10" r="7.5" />
+          </svg>
           <span>{pendingDeletion.title}</span>
           <button
             type="button"
