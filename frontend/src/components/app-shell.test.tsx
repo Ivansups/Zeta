@@ -22,6 +22,15 @@ describe("toShellUser", () => {
     expect(shellUser.badge).toBe("ИУ5-11Б · Подгруппа 1");
   });
 
+  it("labels the helper role as a deputy headman", () => {
+    const shellUser = toShellUser(
+      apiUser({ role: "helper", group_name: "ФКН-241", subgroup_number: null }),
+    );
+
+    expect(shellUser.role).toBe("Зам старосты");
+    expect(shellUser.badge).toBe("ФКН-241 · Зам старосты");
+  });
+
   it("falls back to the subgroup when the group name is missing", () => {
     const shellUser = toShellUser(apiUser({ subgroup_number: 2 }));
 

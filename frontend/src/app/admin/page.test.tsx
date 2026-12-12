@@ -122,11 +122,11 @@ describe("AdminPage", () => {
     await screen.findByRole("tab", { name: "Приглашения" });
     await user.click(
       await screen.findByRole("button", {
-        name: "Создать ссылку для роли Помощник",
+        name: "Создать ссылку для роли Зам старосты",
       }),
     );
 
-    const invitation = await screen.findByLabelText("Ссылка для роли «помощник»");
+    const invitation = await screen.findByLabelText("Ссылка для роли «зам старосты»");
     expect((invitation as HTMLInputElement).value).toBe(
       `${window.location.origin}/invite/helper-token`,
     );
@@ -242,12 +242,12 @@ describe("AdminPage", () => {
     await user.click(screen.getByRole("tab", { name: "Студенты" }));
 
     await user.click(
-      screen.getByRole("button", { name: "Сделать помощником: Алина Морозова" }),
+      screen.getByRole("button", { name: "Сделать замом старосты: Алина Морозова" }),
     );
 
     expect(mockedApi.setUserRole).toHaveBeenCalledWith("user-alina", "helper");
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Алина Морозова теперь помощник",
+      "Алина Морозова теперь зам старосты",
     );
   });
 

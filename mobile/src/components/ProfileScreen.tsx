@@ -52,7 +52,7 @@ export function ProfileScreen({ user, onLogout }: ProfileScreenProps): React.JSX
             {user.role === "elder"
               ? "Староста"
               : user.role === "helper"
-              ? "Помощник"
+              ? "Зам старосты"
               : user.role === "curator"
               ? "Куратор"
               : "Студент"}

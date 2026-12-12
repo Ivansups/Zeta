@@ -35,8 +35,8 @@ const ROLE_CARDS: ReadonlyArray<{
 }> = [
   {
     role: "helper",
-    title: "Помощник",
-    description: "Ссылка для назначения помощника старосты",
+    title: "Зам старосты",
+    description: "Ссылка для назначения заместителя старосты",
   },
   {
     role: "curator",
@@ -65,7 +65,7 @@ function toStudent(user: ApiUser, index: number): Student {
     user.role === "elder"
       ? "Староста"
       : user.role === "helper"
-        ? "Помощник"
+        ? "Зам старосты"
         : "Студент";
 
   return {
@@ -407,7 +407,7 @@ export function AdminPanel(): React.JSX.Element {
     try {
       await api.setUserRole(student.id, role);
       const newRoleLabel: Student["role"] =
-        role === "elder" ? "Староста" : role === "helper" ? "Помощник" : "Студент";
+        role === "elder" ? "Староста" : role === "helper" ? "Зам старосты" : "Студент";
       setStudentRoles(
         new Map(
           students.map((item) => {

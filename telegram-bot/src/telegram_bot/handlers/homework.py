@@ -51,7 +51,7 @@ async def _ensure_can_manage(message: Message, backend: BackendClient) -> bool:
         await message.answer(UNAVAILABLE_MESSAGE)
         return False
     if bot_user.role not in HOMEWORK_ROLES:
-        await message.answer("Создавать ДЗ могут только староста и помощник.")
+        await message.answer("Создавать ДЗ могут только староста и зам старосты.")
         return False
     return True
 

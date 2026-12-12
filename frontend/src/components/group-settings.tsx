@@ -10,7 +10,7 @@ import { api, type ApiUser } from "@/lib/api";
 
 const ROLE_LABELS: Record<string, string> = {
   elder: "Староста",
-  helper: "Помощник",
+  helper: "Зам старосты",
   curator: "Куратор",
   student: "Студент",
   admin: "Администратор",

@@ -32,7 +32,7 @@ HELP_MESSAGE_TEXT = (
 
 ROLE_LABELS = {
     "student": "студент",
-    "helper": "помощник",
+    "helper": "зам старосты",
     "curator": "куратор",
     "elder": "староста",
     "admin": "администратор",

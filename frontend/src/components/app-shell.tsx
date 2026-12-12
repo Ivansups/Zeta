@@ -40,7 +40,7 @@ const navigation = [
 const ROLE_LABELS: Record<string, string> = {
   admin: "Админ",
   elder: "Староста",
-  helper: "Помощник",
+  helper: "Зам старосты",
   curator: "Куратор",
   student: "Студент",
 };

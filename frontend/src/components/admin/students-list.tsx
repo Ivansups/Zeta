@@ -10,12 +10,12 @@ export function StudentCard({
   onSetRole,
 }: {
   student: Student;
-  role: "Староста" | "Помощник" | "Студент";
+  role: "Староста" | "Зам старосты" | "Студент";
   onMakeHead: (student: Student) => void;
   onSetRole?: (student: Student, role: "elder" | "helper" | "student") => void;
 }): React.JSX.Element {
   const isHead = role === "Староста";
-  const isHelper = role === "Помощник";
+  const isHelper = role === "Зам старосты";
 
   return (
     <article
@@ -46,10 +46,10 @@ export function StudentCard({
               <button
                 className="button button-secondary button-small"
                 type="button"
-                aria-label={isHelper ? `Снять помощника: ${student.name}` : `Сделать помощником: ${student.name}`}
+                aria-label={isHelper ? `Снять зама старосты: ${student.name}` : `Сделать замом старосты: ${student.name}`}
                 onClick={() => onSetRole(student, isHelper ? "student" : "helper")}
               >
-                {isHelper ? "Снять помощника" : "Сделать помощником"}
+                {isHelper ? "Снять зама старосты" : "Сделать замом старосты"}
               </button>
             ) : null}
             <button
@@ -96,7 +96,7 @@ export function StudentsList({
         {students.map((student) => {
           const role = studentRoles.get(student.id) ?? student.role;
           const isHead = role === "Староста";
-          const isHelper = role === "Помощник";
+          const isHelper = role === "Зам старосты";
 
           return (
             <li
@@ -130,10 +130,10 @@ export function StudentsList({
                         className="button button-secondary"
                         style={{ minHeight: "34px", fontSize: "12px", padding: "0 10px" }}
                         type="button"
-                        aria-label={isHelper ? `Снять помощника: ${student.name}` : `Сделать помощником: ${student.name}`}
+                        aria-label={isHelper ? `Снять зама старосты: ${student.name}` : `Сделать замом старосты: ${student.name}`}
                         onClick={() => onSetRole(student, isHelper ? "student" : "helper")}
                       >
-                        {isHelper ? "Снять помощника" : "Сделать помощником"}
+                        {isHelper ? "Снять зама старосты" : "Сделать замом старосты"}
                       </button>
                     ) : null}
                     <button
