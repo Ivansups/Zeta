@@ -592,20 +592,6 @@ a {
   font-variant-numeric: tabular-nums;
 }
 
-.week-strip i {
-  position: absolute;
-  bottom: 6px;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--primary);
-  transition: transform var(--duration-fast) var(--ease-bounce);
-}
-
-.week-strip .is-active i {
-  background: var(--surface);
-}
-
 /* Day Layout Bento */
 .day-layout {
   display: grid;
@@ -2881,15 +2867,6 @@ textarea.input-text {
 .tg-app-days strong {
   font-size: 14px;
   font-variant-numeric: tabular-nums;
-}
-
-.tg-app-days i {
-  position: absolute;
-  bottom: 6px;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--accent-coral);
 }
 
 .tg-day-panel {

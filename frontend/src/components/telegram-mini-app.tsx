@@ -90,7 +90,6 @@ function buildMiniAppDays(reference: Date) {
       dayName,
       date: date.getDate(),
       label: `${dayName}, ${formatDayCaption(date)}`,
-      hasHomework: false,
       active: isoDate(reference) === isoDate(date),
     };
   });
@@ -466,7 +465,6 @@ export function TelegramMiniApp(): React.JSX.Element {
             >
               <span>{day.weekday}</span>
               <strong>{day.date}</strong>
-              {day.hasHomework ? <i aria-hidden="true" /> : null}
             </button>
           ))}
         </div>

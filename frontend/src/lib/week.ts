@@ -58,3 +58,8 @@ export function currentStudyWeek(date: Date): number {
   );
   return Math.max(1, Math.floor(elapsedDays / 7) + 1);
 }
+
+/** Odd study weeks are numerators, even weeks are denominators. */
+export function studyWeekParity(date: Date): "numerator" | "denominator" {
+  return currentStudyWeek(date) % 2 === 1 ? "numerator" : "denominator";
+}

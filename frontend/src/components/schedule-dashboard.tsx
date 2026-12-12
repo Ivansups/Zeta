@@ -30,6 +30,7 @@ import {
   currentStudyWeek,
   formatDayCaption,
   shortDayName,
+  studyWeekParity,
 } from "@/lib/week";
 
 import { HomeworkEditor } from "./homework-editor";
@@ -39,6 +40,18 @@ import { ScheduleExcelModal } from "./schedule-excel-modal";
 import { SchedulePairEditor } from "./schedule-pair-editor";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const PARITY_STORAGE_KEY = "zeta.schedule.parity";
+
+function storedParity(): WeekParityFilter | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  const value = window.localStorage.getItem(PARITY_STORAGE_KEY);
+  return value === "all" || value === "numerator" || value === "denominator"
+    ? value
+    : null;
+}
 
 const ACCENTS = ["blue", "green", "coral", "violet"] as const;
 
@@ -116,7 +129,9 @@ function mapApiPairToLesson(
 export function ScheduleDashboard(): React.JSX.Element {
   const today = useMemo(() => new Date(), []);
   const [selectedDay, setSelectedDay] = useState<string>(currentDayName(today));
-  const [parity, setParity] = useState<WeekParityFilter>("all");
+  const [parity, setParity] = useState<WeekParityFilter>(
+    () => storedParity() ?? studyWeekParity(today),
+  );
   const [subgroup, setSubgroup] = useState<Subgroup | "all">(1);
   const [view, setView] = useState<"day" | "week">("day");
   const [weekPairs, setWeekPairs] = useState<ApiSchedulePair[]>([]);
@@ -372,12 +387,16 @@ export function ScheduleDashboard(): React.JSX.Element {
         label: shortDayName(date),
         dayNumber: date.getDate(),
         isToday: localIsoDate(date) === localIsoDate(today),
-        hasHomework: lessonsForDay(dayName).some((lesson) => Boolean(lesson.homework)),
       };
     });
-  }, [today, lessonsForDay]);
+  }, [today]);
 
   const selectedDate = weekdayDate(selectedDay, today);
+
+  function handleParityChange(next: WeekParityFilter): void {
+    setParity(next);
+    window.localStorage.setItem(PARITY_STORAGE_KEY, next);
+  }
 
   function handleAddHomework(lesson: Lesson): void {
     setEditorState({
@@ -653,21 +672,21 @@ export function ScheduleDashboard(): React.JSX.Element {
           <button
             className={parity === "all" ? "is-active" : ""}
             type="button"
-            onClick={() => setParity("all")}
+            onClick={() => handleParityChange("all")}
           >
             Все
           </button>
           <button
             className={parity === "numerator" ? "is-active" : ""}
             type="button"
-            onClick={() => setParity("numerator")}
+            onClick={() => handleParityChange("numerator")}
           >
             Числитель
           </button>
           <button
             className={parity === "denominator" ? "is-active" : ""}
             type="button"
-            onClick={() => setParity("denominator")}
+            onClick={() => handleParityChange("denominator")}
           >
             Знаменатель
           </button>
@@ -713,7 +732,6 @@ export function ScheduleDashboard(): React.JSX.Element {
           >
             <span>{day.label}</span>
             <strong>{day.dayNumber}</strong>
-            {day.hasHomework ? <i aria-label="Есть домашнее задание" /> : null}
           </button>
         ))}
       </div>

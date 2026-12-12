@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 
 import { api } from "@/lib/api";
 import { apiHomework, apiPair, apiUser } from "@/lib/test-fixtures";
-import { addDays, currentDayName } from "@/lib/week";
+import { addDays, currentDayName, studyWeekParity } from "@/lib/week";
 
 import { ScheduleDashboard } from "./schedule-dashboard";
 
@@ -112,7 +112,12 @@ beforeEach(() => {
 afterEach(() => {
   jest.clearAllMocks();
   window.history.replaceState({}, "", "/");
+  window.localStorage.clear();
 });
+
+function parityControl(): HTMLElement {
+  return screen.getByRole("group", { name: "Неделя" });
+}
 
 describe("ScheduleDashboard", () => {
   it("renders schedule from the API and shows lessons without homework", async () => {
@@ -401,8 +406,46 @@ describe("ScheduleDashboard", () => {
     ).toBeInTheDocument();
   });
 
-  it("focuses the lesson requested through the lesson query parameter", async () => {
-    window.history.replaceState(
+  it("defaults the parity filter to the current study week", async () => {
+    render(<ScheduleDashboard />);
+
+    await screen.findByRole("heading", { name: "Английский язык" });
+
+    const expected = studyWeekParity(new Date());
+    const active = within(parityControl()).getByRole("button", {
+      name: expected === "numerator" ? "Числитель" : "Знаменатель",
+    });
+    expect(active).toHaveClass("is-active");
+  });
+
+  it("keeps the chosen parity filter after the page is reopened", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<ScheduleDashboard />);
+
+    await screen.findByRole("heading", { name: "Английский язык" });
+    await user.click(within(parityControl()).getByRole("button", { name: "Все" }));
+
+    unmount();
+    render(<ScheduleDashboard />);
+
+    await screen.findByRole("heading", { name: "Английский язык" });
+    expect(
+      within(parityControl()).getByRole("button", { name: "Все" }),
+    ).toHaveClass("is-active");
+  });
+
+  it("does not put a misleading dot under the week days", async () => {
+    render(<ScheduleDashboard />);
+
+    await screen.findByRole("heading", { name: "Английский язык" });
+
+    const strip = screen.getByLabelText(/^Неделя \d+–\d+$/);
+    expect(
+      within(strip).queryByLabelText("Есть домашнее задание"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("focuses the lesson requested through the lesson query parameter", async () => {    window.history.replaceState(
       {},
       "",
       "/?lesson=22222222-2222-2222-2222-222222222222",
