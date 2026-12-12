@@ -11,10 +11,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TouchEvent } from "react";
 
 import { api, type ApiHomework, type ApiSchedulePair } from "@/lib/api";
+import { formatDeadline } from "@/lib/dates";
 import { getTelegramWebApp } from "@/lib/telegram-web-app";
 import { WEEK_DAYS, addDays, formatDayCaption, shortDayName } from "@/lib/week";
 import type { Lesson, Subgroup } from "@/lib/types";
 
+import { HomeworkView, type HomeworkViewData } from "./homework-view";
 import { LessonCard } from "./lesson-card";
 
 type MiniAppStatus = "authenticating" | "ready" | "error";
@@ -160,6 +162,7 @@ export function TelegramMiniApp(): React.JSX.Element {
   const [realLessons, setRealLessons] = useState<Lesson[]>([]);
   const [unboundHomeworks, setUnboundHomeworks] = useState<ApiHomework[]>([]);
   const [loadError, setLoadError] = useState("");
+  const [viewingLesson, setViewingLesson] = useState<Lesson | null>(null);
   const touchStartX = useRef<number | null>(null);
 
   const loadLessons = useCallback(
@@ -342,6 +345,21 @@ export function TelegramMiniApp(): React.JSX.Element {
     [realLessons, selectedDay.dayName],
   );
 
+  function homeworkViewData(lesson: Lesson): HomeworkViewData {
+    const homework = lesson.homework;
+    return {
+      title: lesson.subject,
+      description: homework?.description ?? "",
+      meta: [
+        lesson.kind,
+        `${lesson.time}–${lesson.endTime}`,
+        lesson.location,
+        homework?.dueDate ? `Сдать до ${formatDeadline(homework.dueDate)}` : "",
+        lesson.subgroup === "all" ? "Вся группа" : `Подгруппа ${lesson.subgroup}`,
+      ].filter(Boolean),
+    };
+  }
+
   function moveDay(delta: number): void {
     setDayIndex((current) =>
       Math.min(miniAppDays.length - 1, Math.max(0, current + delta)),
@@ -515,7 +533,11 @@ export function TelegramMiniApp(): React.JSX.Element {
           <div className="cards-stack">
             {dayLessons.length ? (
               dayLessons.map((lesson) => (
-                <LessonCard key={lesson.id} lesson={lesson} />
+                <LessonCard
+                  key={lesson.id}
+                  lesson={lesson}
+                  onViewHomework={setViewingLesson}
+                />
               ))
             ) : (
               <div className="tg-empty-state">
@@ -556,6 +578,13 @@ export function TelegramMiniApp(): React.JSX.Element {
           ) : null}
         </section>
       </main>
+
+      {viewingLesson?.homework ? (
+        <HomeworkView
+          data={homeworkViewData(viewingLesson)}
+          onClose={() => setViewingLesson(null)}
+        />
+      ) : null}
     </div>
   );
 }

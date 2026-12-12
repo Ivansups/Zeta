@@ -840,6 +840,11 @@ a {
   overflow-wrap: anywhere;
 }
 
+.lesson-card > h3,
+.lesson-card > p {
+  overflow-wrap: anywhere;
+}
+
 .homework-description {
   overflow-wrap: anywhere;
   display: -webkit-box;

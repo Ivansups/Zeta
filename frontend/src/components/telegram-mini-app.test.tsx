@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 import { api } from "@/lib/api";
 import { addDays, currentDayName, formatDayCaption } from "@/lib/week";
@@ -233,6 +234,42 @@ describe("TelegramMiniApp", () => {
       group_id: "group-1",
       subgroup: 2,
     });
+  });
+
+  it("opens the full homework of a pair in a modal", async () => {
+    installTelegramWebApp();
+    mockAuthFetch();
+    mockedApi.getHomeworks.mockResolvedValue([
+      {
+        id: "hw-bound",
+        group_id: "group-1",
+        schedule_pair_id: "pair-math",
+        title: "Домашнее задание",
+        description: "Решить номера 12–18 из методички",
+        subject: "Математический анализ",
+        deadline: new Date().toISOString(),
+        subgroup: null,
+        is_personal: false,
+        status: "approved",
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+    ]);
+
+    render(<TelegramMiniApp />);
+
+    expect(await screen.findByText("Иван Тестов")).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(
+      screen.getByRole("button", {
+        name: "Открыть задание Математический анализ",
+      }),
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByText("Решить номера 12–18 из методички"),
+    ).toBeInTheDocument();
   });
 
   it("does not guess a homework pair by subject and lists unbound tasks", async () => {
