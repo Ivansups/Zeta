@@ -52,10 +52,9 @@ export function currentSemesterLabel(date: Date): string {
 
 export function currentStudyWeek(date: Date): number {
   const semesterStartYear = date.getMonth() >= 7 ? date.getFullYear() : date.getFullYear() - 1;
-  const start = new Date(semesterStartYear, 8, 1);
-  const elapsedDays = Math.floor(
-    (date.getTime() - start.getTime()) / (24 * 60 * 60 * 1000),
-  );
+  const startUtc = Date.UTC(semesterStartYear, 8, 1);
+  const dateUtc = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  const elapsedDays = Math.floor((dateUtc - startUtc) / (24 * 60 * 60 * 1000));
   return Math.max(1, Math.floor(elapsedDays / 7) + 1);
 }
 
