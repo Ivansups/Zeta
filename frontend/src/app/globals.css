@@ -173,22 +173,11 @@ a {
   background: var(--surface-muted);
   margin-bottom: 12px;
   padding: 12px 14px;
-  transition: border-color var(--duration-fast) var(--ease-spring), transform var(--duration-fast) var(--ease-spring);
-}
-
-.semester-card:hover {
-  border-color: color-mix(in srgb, var(--border) 60%, var(--foreground));
-  transform: translateY(-1px);
 }
 
 .semester-card svg {
   color: var(--primary);
   flex-shrink: 0;
-  transition: transform var(--duration-fast) var(--ease-spring);
-}
-
-.semester-card:hover svg {
-  transform: scale(1.1);
 }
 
 .semester-card div,
@@ -221,7 +210,45 @@ a {
   gap: 12px;
   border-top: 1px solid var(--border);
   padding: 16px 4px 4px;
+  color: inherit;
+  text-decoration: none;
   transition: border-color var(--duration-normal) var(--ease-spring);
+}
+
+.profile-row[href] {
+  border-radius: var(--radius-md);
+  padding-inline: 4px;
+}
+
+.profile-row[href]:hover strong {
+  color: var(--primary);
+}
+
+.profile-skeleton .avatar-skeleton {
+  background: var(--surface-muted);
+  border: 1px solid var(--border-soft);
+}
+
+.skeleton-bar {
+  display: block;
+  width: 110px;
+  height: 10px;
+  border-radius: var(--radius-full);
+  background: var(--surface-muted);
+  animation: skeleton-pulse 1.2s ease-in-out infinite;
+}
+
+.skeleton-bar-short {
+  width: 70px;
+  margin-top: 6px;
+}
+
+@keyframes skeleton-pulse {
+  50% { opacity: 0.45; }
+}
+
+.mobile-profile {
+  display: none;
 }
 
 .avatar {
@@ -262,11 +289,6 @@ a {
   width: min(100%, 1400px);
   margin: 0 auto;
   padding: 36px 40px 64px;
-}
-
-.narrow-page {
-  width: min(100%, 880px);
-  margin-left: 0;
 }
 
 .page-header {
@@ -438,10 +460,11 @@ a {
 
 /* Top Toolbar Tile */
 .schedule-toolbar {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
+  justify-content: space-between;
+  gap: 10px 16px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -453,6 +476,7 @@ a {
 
 .segmented-control {
   display: inline-grid;
+  max-width: 100%;
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
   gap: 2px;
@@ -463,6 +487,7 @@ a {
 }
 
 .segmented-control button {
+  min-width: 0;
   min-height: 30px;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -1843,6 +1868,150 @@ textarea.input-text {
   margin-bottom: 28px;
 }
 
+/* =========================================================
+   Excel Import Preview
+   ========================================================= */
+
+.import-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.import-preview-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.import-day-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.import-day-tabs button {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 0 10px;
+}
+
+.import-day-tabs button.is-active {
+  border-color: var(--primary-border);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.import-day-tabs button span {
+  font-size: 11px;
+  opacity: 0.75;
+}
+
+.import-preview-table-wrap {
+  overflow-x: auto;
+}
+
+.import-preview-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.import-preview-table th {
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  padding: 6px 8px;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.import-preview-table td {
+  border-bottom: 1px solid var(--border-soft);
+  padding: 8px;
+  vertical-align: top;
+}
+
+.import-preview-table td strong {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.import-preview-table td small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.import-preview-time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.import-preview-empty {
+  color: var(--muted);
+  padding: 20px 8px !important;
+  text-align: center;
+}
+
+.import-parity {
+  display: inline-block;
+  border-radius: var(--radius-full);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+
+.import-parity.is-numerator {
+  background: var(--accent-blue-soft);
+  color: var(--accent-blue);
+}
+
+.import-parity.is-denominator {
+  background: var(--accent-violet-soft);
+  color: var(--accent-violet);
+}
+
+.import-parity.is-both {
+  background: var(--surface-muted);
+  color: var(--muted);
+}
+
+.settings-layout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 0 32px;
+}
+
+.settings-column {
+  min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .settings-section h2 {
   color: var(--muted);
   font-size: 12px;
@@ -2047,16 +2216,20 @@ textarea.input-text {
   align-items: center;
   gap: 10px;
   width: 100%;
+  flex-wrap: wrap;
   justify-content: space-between;
 }
 
 .calendar-week-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 10px;
   font-size: 14px;
   font-weight: 600;
   color: var(--foreground);
+  text-align: center;
 }
 
 .current-week-tag,
@@ -2372,8 +2545,10 @@ textarea.input-text {
 
 .homework-card-footer-meta {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
 }
 
 .homework-card-actions {
@@ -3047,6 +3222,17 @@ textarea.input-text {
   .sidebar {
     display: none;
   }
+  .mobile-profile {
+    position: fixed;
+    z-index: 30;
+    top: max(12px, env(safe-area-inset-top));
+    right: 16px;
+    display: block;
+    border-radius: 50%;
+    background: var(--surface);
+    padding: 2px;
+    box-shadow: var(--shadow-md);
+  }
   .app-content {
     min-height: 100dvh;
   }
@@ -3094,6 +3280,7 @@ textarea.input-text {
   .page-header {
     align-items: flex-start;
     margin-bottom: 20px;
+    padding-right: 52px;
   }
   .page-header h1 {
     font-size: 26px;
@@ -3102,8 +3289,11 @@ textarea.input-text {
     display: none;
   }
   .schedule-toolbar {
-    grid-template-columns: 1fr auto;
+    justify-content: flex-start;
     gap: 10px;
+  }
+  .calendar-week-switcher .icon-button span {
+    display: none;
   }
   .date-navigation {
     display: none;
@@ -3151,6 +3341,10 @@ textarea.input-text {
   .schedule-toolbar .segmented-control {
     flex: 1;
   }
+  .segmented-control button {
+    padding-inline: 8px;
+    font-size: 12px;
+  }
   .subgroup-control {
     width: 100%;
   }
@@ -3167,7 +3361,7 @@ textarea.input-text {
     display: none;
   }
   .modal-backdrop {
-    align-items: flex-end;
+    align-items: center;
     padding: 12px;
   }
   .modal-sheet {

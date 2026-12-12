@@ -104,7 +104,11 @@ export function AppShell({ active, children, user }: AppShellProps): React.JSX.E
     };
   }, [user]);
 
-  const displayedUser = user !== undefined ? user : currentUser ?? null;
+  const isLoadingUser = user === undefined && currentUser === undefined;
+  const displayedUser = user !== undefined ? user : currentUser;
+  const avatarLabel = displayedUser
+    ? displayedUser.initials || displayedUser.name.slice(0, 2).toUpperCase()
+    : "";
 
   return (
     <ToastProvider>
@@ -146,13 +150,27 @@ export function AppShell({ active, children, user }: AppShellProps): React.JSX.E
           </div>
 
           {displayedUser ? (
-            <div className="profile-row">
-              <span className="avatar avatar-blue">
-                {displayedUser.initials || displayedUser.name.slice(0, 2).toUpperCase()}
-              </span>
+            <Link
+              className="profile-row"
+              href="/settings"
+              aria-label="Профиль и настройки"
+            >
+              <span className="avatar avatar-blue">{avatarLabel}</span>
               <div>
                 <strong>{displayedUser.name}</strong>
                 <span className="profile-badge">{displayedUser.badge}</span>
+              </div>
+            </Link>
+          ) : isLoadingUser ? (
+            <div
+              className="profile-row profile-skeleton"
+              role="status"
+              aria-label="Загружаем профиль"
+            >
+              <span className="avatar avatar-skeleton" aria-hidden="true" />
+              <div>
+                <span className="skeleton-bar" />
+                <span className="skeleton-bar skeleton-bar-short" />
               </div>
             </div>
           ) : (
@@ -166,6 +184,16 @@ export function AppShell({ active, children, user }: AppShellProps): React.JSX.E
         </aside>
 
         <main className="app-content">{children}</main>
+
+        {displayedUser ? (
+          <Link
+            className="mobile-profile"
+            href="/settings"
+            aria-label="Открыть настройки"
+          >
+            <span className="avatar avatar-blue">{avatarLabel}</span>
+          </Link>
+        ) : null}
 
         <nav className="mobile-nav" aria-label="Мобильная навигация">
           {navigation.map((item) => {
@@ -184,7 +212,7 @@ export function AppShell({ active, children, user }: AppShellProps): React.JSX.E
               </Link>
             );
           })}
-          {!displayedUser ? (
+          {displayedUser === null ? (
             <Link
               className="mobile-login-link"
               href="/login"

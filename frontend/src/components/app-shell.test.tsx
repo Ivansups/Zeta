@@ -1,6 +1,17 @@
+import { render, screen } from "@testing-library/react";
+
+import { api } from "@/lib/api";
 import { apiUser } from "@/lib/test-fixtures";
 
-import { toShellUser } from "./app-shell";
+import { AppShell, toShellUser } from "./app-shell";
+
+jest.mock("@/lib/api", () => ({
+  api: {
+    getMe: jest.fn(),
+  },
+}));
+
+const mockedApi = api as jest.Mocked<typeof api>;
 
 describe("toShellUser", () => {
   it("shows the group and role in the profile badge", () => {
@@ -36,5 +47,60 @@ describe("toShellUser", () => {
 
     expect(shellUser.group).toBe("Подгруппа 2");
     expect(shellUser.badge).toBe("Подгруппа 2");
+  });
+});
+
+describe("AppShell profile", () => {
+  beforeEach(() => {
+    mockedApi.getMe.mockReset();
+  });
+
+  it("does not flash the login prompt while the profile is loading", () => {
+    mockedApi.getMe.mockReturnValue(new Promise(() => {}));
+
+    render(
+      <AppShell active="schedule">
+        <div>контент</div>
+      </AppShell>,
+    );
+
+    expect(
+      screen.queryByRole("link", { name: "Войти через Telegram" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("status", { name: "Загружаем профиль" }),
+    ).toBeInTheDocument();
+  });
+
+  it("opens settings when the profile is clicked", async () => {
+    mockedApi.getMe.mockResolvedValue(apiUser({ display_name: "Иван Климов" }));
+
+    render(
+      <AppShell active="schedule">
+        <div>контент</div>
+      </AppShell>,
+    );
+
+    const profileLink = await screen.findByRole("link", {
+      name: "Профиль и настройки",
+    });
+    expect(profileLink).toHaveAttribute("href", "/settings");
+    expect(
+      screen.getByRole("link", { name: "Открыть настройки" }),
+    ).toHaveAttribute("href", "/settings");
+  });
+
+  it("shows the login prompt when there is no session", async () => {
+    mockedApi.getMe.mockResolvedValue(null);
+
+    render(
+      <AppShell active="schedule">
+        <div>контент</div>
+      </AppShell>,
+    );
+
+    expect(
+      await screen.findAllByRole("link", { name: "Войти через Telegram" }),
+    ).not.toHaveLength(0);
   });
 });
