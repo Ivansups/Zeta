@@ -110,6 +110,20 @@ describe("api session refresh", () => {
     expect(refreshCalls(fetchMock)).toHaveLength(1);
   });
 
+  it("shares one identity request between simultaneous callers", async () => {
+    global.fetch = jest.fn(() =>
+      Promise.resolve(mockResponse(200, { id: "user-1" })),
+    ) as unknown as typeof fetch;
+    const { api: freshApi } = await import("./api");
+
+    await Promise.all([freshApi.getMe(), freshApi.getMe()]);
+
+    const meCalls = (global.fetch as jest.Mock).mock.calls.filter(
+      ([url]) => url === "/api/auth/me",
+    );
+    expect(meCalls).toHaveLength(1);
+  });
+
   it("refreshes a restored session that never wrote a client-side marker", async () => {
     document.cookie = `${SESSION_MARKER}=1; path=/`;
     let meCalls = 0;

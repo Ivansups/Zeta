@@ -35,6 +35,7 @@ import {
 
 import { HomeworkEditor } from "./homework-editor";
 import { HomeworkView, type HomeworkViewData } from "./homework-view";
+import { useUser } from "./user-provider";
 import { LessonCard } from "./lesson-card";
 import { OnboardingCard } from "./onboarding-card";
 import { ScheduleExcelModal } from "./schedule-excel-modal";
@@ -128,22 +129,27 @@ function mapApiPairToLesson(
 }
 
 export function ScheduleDashboard(): React.JSX.Element {
+  const { user } = useUser();
   const today = useMemo(() => new Date(), []);
   const [selectedDay, setSelectedDay] = useState<string>(currentDayName(today));
   const [parity, setParity] = useState<WeekParityFilter>(
     () => storedParity() ?? studyWeekParity(today),
   );
-  const [subgroup, setSubgroup] = useState<Subgroup | "all">(1);
+  const [subgroupChoice, setSubgroupChoice] = useState<Subgroup | "all" | null>(
+    null,
+  );
   const [view, setView] = useState<"day" | "week">("day");
   const [weekPairs, setWeekPairs] = useState<ApiSchedulePair[]>([]);
   const [homeworks, setHomeworks] = useState<ApiHomework[]>([]);
-  const [groupName, setGroupName] = useState<string>("");
-  const [canManage, setCanManage] = useState(false);
-  const [userRole, setUserRole] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const [hasGroup, setHasGroup] = useState(true);
-  const [groupId, setGroupId] = useState<string | undefined>(undefined);
   const [focusedId, setFocusedId] = useState<string | null>(null);
+
+  const groupId = user?.group_id ?? undefined;
+  const groupName = user?.group_name || weekPairs[0]?.group_name || "";
+  const canManage = user ? canManageHomework(user) : false;
+  const subgroup =
+    subgroupChoice ?? (user?.subgroup_number === 2 ? 2 : 1);
+  const userRole = user?.role ?? null;
   const [pairEditorState, setPairEditorState] = useState<{
     open: boolean;
     initialPair: ApiSchedulePair | null;
@@ -270,30 +276,11 @@ export function ScheduleDashboard(): React.JSX.Element {
     let cancelled = false;
 
     async function loadData(): Promise<void> {
-      const user = await api.getMe();
-      if (cancelled) {
-        return;
-      }
-      if (!user) {
-        return;
-      }
-
-      const scope = { group_id: user.group_id || undefined };
-      setGroupId(user.group_id || undefined);
-      setCanManage(canManageHomework(user));
-      setUserRole(user?.role ?? null);
-      setSubgroup(user.subgroup_number === 2 ? 2 : 1);
-
-      if (!user.group_id) {
-        setHasGroup(false);
-        setLoaded(true);
-        return;
-      }
-      setHasGroup(true);
-
+      // The week and homework endpoints take the group from the access token,
+      // so this no longer waits for the profile: one round trip instead of two.
       const [weekPairs_, homeworkList] = await Promise.all([
-        api.getWeekSchedule(scope).catch(() => []),
-        api.getHomeworks({ group_id: scope.group_id }).catch(() => []),
+        api.getWeekSchedule().catch(() => [] as ApiSchedulePair[]),
+        api.getHomeworks().catch(() => [] as ApiHomework[]),
       ]);
       if (cancelled) {
         return;
@@ -301,9 +288,6 @@ export function ScheduleDashboard(): React.JSX.Element {
 
       setWeekPairs(weekPairs_);
       setHomeworks(homeworkList);
-      // The group name comes from the user's profile: an empty week has no
-      // pairs to read it from, which used to show "Группа не выбрана".
-      setGroupName(user.group_name || weekPairs_[0]?.group_name || "");
       setLoaded(true);
 
       const requestedLesson = new URLSearchParams(window.location.search).get("lesson");
@@ -581,7 +565,7 @@ export function ScheduleDashboard(): React.JSX.Element {
     setSavedMessage("Расписание успешно импортировано");
   }
 
-  if (loaded && !hasGroup) {
+  if (loaded && user && !user.group_id) {
     return (
       <div className="page-wrap">
         <OnboardingCard />
@@ -717,21 +701,21 @@ export function ScheduleDashboard(): React.JSX.Element {
           <button
             className={subgroup === "all" ? "is-active" : ""}
             type="button"
-            onClick={() => setSubgroup("all")}
+            onClick={() => setSubgroupChoice("all")}
           >
             Все
           </button>
           <button
             className={subgroup === 1 ? "is-active" : ""}
             type="button"
-            onClick={() => setSubgroup(1)}
+            onClick={() => setSubgroupChoice(1)}
           >
             Подгруппа 1
           </button>
           <button
             className={subgroup === 2 ? "is-active" : ""}
             type="button"
-            onClick={() => setSubgroup(2)}
+            onClick={() => setSubgroupChoice(2)}
           >
             Подгруппа 2
           </button>

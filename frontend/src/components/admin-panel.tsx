@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { useToast } from "@/components/ui/toast";
+import { useUser } from "@/components/user-provider";
 import {
   api,
   type ApiGroup,
@@ -117,6 +118,7 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 export function AdminPanel(): React.JSX.Element {
+  const { user: currentUser, reload } = useUser();
   const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState<Tab>("invites");
   const [invitations, setInvitations] = useState<SubgroupInvitation[]>([
@@ -138,7 +140,6 @@ export function AdminPanel(): React.JSX.Element {
     new Map(),
   );
   const [canManage, setCanManage] = useState(false);
-  const [currentUser, setCurrentUser] = useState<ApiUser | null>(null);
   const [adminGroups, setAdminGroups] = useState<ApiGroupAdminSummary[]>([]);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [helperGroups, setHelperGroups] = useState<ApiGroup[]>([]);
@@ -208,13 +209,11 @@ export function AdminPanel(): React.JSX.Element {
 
   useEffect(() => {
     async function loadData(): Promise<void> {
-      const user = await api.getMe();
-      if (!user) return;
-      setCurrentUser(user);
+      if (!currentUser) return;
 
       const urlTab = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("tab") : null;
 
-      if (user.role === "admin") {
+      if (currentUser.role === "admin") {
         setCanManage(true);
         if (urlTab === "create_group") {
           setActiveTab("create_group");
@@ -227,25 +226,25 @@ export function AdminPanel(): React.JSX.Element {
         return;
       }
 
-      if (!user.group_id) {
+      if (!currentUser.group_id) {
         setActiveTab("create_group");
         return;
       }
       setActiveTab("invites");
 
-      if (user.role === "helper") {
+      if (currentUser.role === "helper") {
         const myHelpers = await api.listMyHelperGroups().catch(() => [] as ApiGroup[]);
         setHelperGroups(myHelpers);
       }
 
-      if (user.role !== "elder") {
+      if (currentUser.role !== "elder") {
         return;
       }
       setCanManage(true);
-      await loadGroupContext(user.group_id);
+      await loadGroupContext(currentUser.group_id);
     }
     void loadData();
-  }, [loadGroupContext]);
+  }, [currentUser, loadGroupContext]);
 
   const showCreateGroupTab = !currentUser?.group_id || currentUser?.role === "admin";
 
@@ -436,9 +435,8 @@ export function AdminPanel(): React.JSX.Element {
 
   async function handleGroupCreated(groupName: string): Promise<void> {
     showToast(`Группа «${groupName}» успешно создана! Вы назначены старостой.`);
-    const updated = await api.getMe();
+    const updated = await reload();
     if (updated) {
-      setCurrentUser(updated);
       setCanManage(true);
       setActiveTab("invites");
       await loadGroupContext(updated.group_id ?? null);

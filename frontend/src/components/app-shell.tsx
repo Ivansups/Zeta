@@ -10,10 +10,11 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 
 import { ToastProvider } from "@/components/ui/toast";
-import { api, type ApiUser } from "@/lib/api";
+import { UserProvider, useUser } from "@/components/user-provider";
+import type { ApiUser } from "@/lib/api";
 import { currentSemesterLabel, currentStudyWeek } from "@/lib/week";
 
 export type ShellUser = {
@@ -27,7 +28,6 @@ export type ShellUser = {
 type AppShellProps = {
   active: "schedule" | "homework" | "admin" | "settings";
   children: ReactNode;
-  user?: ShellUser | null;
 };
 
 const navigation = [
@@ -71,152 +71,133 @@ export function toShellUser(user: ApiUser): ShellUser {
   };
 }
 
-export function AppShell({ active, children, user }: AppShellProps): React.JSX.Element {
+export function AppShell({ active, children }: AppShellProps): React.JSX.Element {
+  return (
+    <ToastProvider>
+      <UserProvider>
+        <AppShellFrame active={active}>{children}</AppShellFrame>
+      </UserProvider>
+    </ToastProvider>
+  );
+}
+
+function AppShellFrame({ active, children }: AppShellProps): React.JSX.Element {
   const router = useRouter();
-  const [currentUser, setCurrentUser] = useState<ShellUser | null | undefined>(user);
+  const { user } = useUser();
   const semester = currentSemesterLabel(new Date());
   const week = currentStudyWeek(new Date());
-
-  useEffect(() => {
-    if (user !== undefined) {
-      return;
-    }
-    let cancelled = false;
-
-    function fetchUser(): void {
-      void api.getMe().then((remote) => {
-        if (cancelled) {
-          return;
-        }
-        if (!remote) {
-          const returnTo = `${window.location.pathname}${window.location.search}`;
-          router.replace(
-            returnTo && returnTo !== "/"
-              ? `/login?next=${encodeURIComponent(returnTo)}`
-              : "/login",
-          );
-          return;
-        }
-        setCurrentUser(toShellUser(remote));
-      });
-    }
-
-    fetchUser();
-
-    function handleUserUpdated(): void {
-      fetchUser();
-    }
-
-    window.addEventListener("user-updated", handleUserUpdated);
-
-    return () => {
-      cancelled = true;
-      window.removeEventListener("user-updated", handleUserUpdated);
-    };
-  }, [user, router]);
-
-  const displayedUser = user !== undefined ? user : currentUser;
+  const displayedUser = user ? toShellUser(user) : null;
   const avatarLabel = displayedUser
     ? displayedUser.initials || displayedUser.name.slice(0, 2).toUpperCase()
     : "";
 
+  useEffect(() => {
+    if (user !== null) {
+      return;
+    }
+    const returnTo = `${window.location.pathname}${window.location.search}`;
+    router.replace(
+      returnTo && returnTo !== "/"
+        ? `/login?next=${encodeURIComponent(returnTo)}`
+        : "/login",
+    );
+  }, [user, router]);
+
   return (
-    <ToastProvider>
-      <div className="app-frame">
-        <aside className="sidebar" aria-label="Основная навигация">
-          <Link className="brand" href="/" aria-label="Zeta — главная">
-            <span className="brand-mark" aria-hidden="true">
-              <GraduationCap size={21} strokeWidth={2.2} />
-            </span>
-            <span>Zeta</span>
-          </Link>
+    <div className="app-frame">
+      <aside className="sidebar" aria-label="Основная навигация">
+        <Link className="brand" href="/" aria-label="Zeta — главная">
+          <span className="brand-mark" aria-hidden="true">
+            <GraduationCap size={21} strokeWidth={2.2} />
+          </span>
+          <span>Zeta</span>
+        </Link>
 
-          <nav className="sidebar-nav">
-            <p className="nav-label">Пространство</p>
-            {navigation.map((item) => {
-              const Icon = item.icon;
-              const isActive = item.id === active;
-              return (
-                <Link
-                  key={item.id}
-                  className={`nav-item${isActive ? " is-active" : ""}`}
-                  href={item.href}
-                  aria-current={isActive ? "page" : undefined}
-                >
-                  <Icon size={19} strokeWidth={1.9} />
-                  <span>{item.label}</span>
-                </Link>
-              );
-            })}
-          </nav>
-
-          <div className="sidebar-spacer" />
-          <div className="semester-card">
-            <LayoutDashboard size={18} aria-hidden="true" />
-            <div>
-              <strong>{semester}</strong>
-              <span>{week} учебная неделя</span>
-            </div>
-          </div>
-
-          {displayedUser ? (
-            <Link
-              className="profile-row"
-              href="/settings"
-              aria-label="Профиль и настройки"
-            >
-              <span className="avatar avatar-blue">{avatarLabel}</span>
-              <div>
-                <strong>{displayedUser.name}</strong>
-                <span className="profile-badge">{displayedUser.badge}</span>
-              </div>
-            </Link>
-          ) : (
-            <div
-              className="profile-row profile-skeleton"
-              role="status"
-              aria-label="Загружаем профиль"
-            >
-              <span className="avatar avatar-skeleton" aria-hidden="true" />
-              <div>
-                <span className="skeleton-bar" />
-                <span className="skeleton-bar skeleton-bar-short" />
-              </div>
-            </div>
-          )}
-        </aside>
-
-        <main className="app-content">{children}</main>
-
-        {displayedUser ? (
-          <Link
-            className="mobile-profile"
-            href="/settings"
-            aria-label="Открыть настройки"
-          >
-            <span className="avatar avatar-blue">{avatarLabel}</span>
-          </Link>
-        ) : null}
-
-        <nav className="mobile-nav" aria-label="Мобильная навигация">
+        <nav className="sidebar-nav">
+          <p className="nav-label">Пространство</p>
           {navigation.map((item) => {
             const Icon = item.icon;
             const isActive = item.id === active;
             return (
               <Link
                 key={item.id}
-                className={isActive ? "is-active" : ""}
+                className={`nav-item${isActive ? " is-active" : ""}`}
                 href={item.href}
-                aria-label={item.label}
                 aria-current={isActive ? "page" : undefined}
               >
-                <Icon size={21} strokeWidth={1.9} />
+                <Icon size={19} strokeWidth={1.9} />
                 <span>{item.label}</span>
               </Link>
             );
           })}
         </nav>
-      </div>
-    </ToastProvider>
+
+        <div className="sidebar-spacer" />
+        <div className="semester-card">
+          <LayoutDashboard size={18} aria-hidden="true" />
+          <div>
+            <strong>{semester}</strong>
+            <span>{week} учебная неделя</span>
+          </div>
+        </div>
+
+        {displayedUser ? (
+          <Link
+            className="profile-row"
+            href="/settings"
+            aria-label="Профиль и настройки"
+          >
+            <span className="avatar avatar-blue">{avatarLabel}</span>
+            <div>
+              <strong>{displayedUser.name}</strong>
+              <span className="profile-badge">{displayedUser.badge}</span>
+            </div>
+          </Link>
+        ) : (
+          <div
+            className="profile-row profile-skeleton"
+            role="status"
+            aria-label="Загружаем профиль"
+          >
+            <span className="avatar avatar-skeleton" aria-hidden="true" />
+            <div>
+              <span className="skeleton-bar" />
+              <span className="skeleton-bar skeleton-bar-short" />
+            </div>
+          </div>
+        )}
+      </aside>
+
+      <main className="app-content">{children}</main>
+
+      {displayedUser ? (
+        <Link
+          className="mobile-profile"
+          href="/settings"
+          aria-label="Открыть настройки"
+        >
+          <span className="avatar avatar-blue">{avatarLabel}</span>
+        </Link>
+      ) : null}
+
+      <nav className="mobile-nav" aria-label="Мобильная навигация">
+        {navigation.map((item) => {
+          const Icon = item.icon;
+          const isActive = item.id === active;
+          return (
+            <Link
+              key={item.id}
+              className={isActive ? "is-active" : ""}
+              href={item.href}
+              aria-label={item.label}
+              aria-current={isActive ? "page" : undefined}
+            >
+              <Icon size={21} strokeWidth={1.9} />
+              <span>{item.label}</span>
+            </Link>
+          );
+        })}
+      </nav>
+    </div>
   );
 }

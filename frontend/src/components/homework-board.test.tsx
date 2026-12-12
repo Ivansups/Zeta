@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { api } from "@/lib/api";
@@ -6,6 +6,7 @@ import { addDays } from "@/lib/week";
 import { apiHomework, apiPair, apiUser } from "@/lib/test-fixtures";
 
 import { HomeworkBoard } from "./homework-board";
+import { UserProvider } from "./user-provider";
 
 jest.mock("@/lib/api", () => ({
   api: {
@@ -135,8 +136,28 @@ afterEach(() => {
 });
 
 describe("HomeworkBoard", () => {
+  it("starts the homework requests before the profile arrives", async () => {
+    let resolveMe: (user: Awaited<ReturnType<typeof api.getMe>>) => void = () => {};
+    mockedApi.getMe.mockReturnValue(
+      new Promise((resolve) => {
+        resolveMe = resolve;
+      }),
+    );
+
+    render(<HomeworkBoard />, { wrapper: UserProvider });
+
+    await waitFor(() => {
+      expect(mockedApi.getHomeworks).toHaveBeenCalledWith();
+      expect(mockedApi.getWeekSchedule).toHaveBeenCalledWith();
+    });
+
+    await act(async () => {
+      resolveMe(apiUser({ id: "me", role: "elder" }));
+    });
+  });
+
   it("groups homeworks into overdue, today, tomorrow, later and backlog columns", async () => {
-    render(<HomeworkBoard />);
+    render(<HomeworkBoard />, { wrapper: UserProvider });
 
     expect(await screen.findByText("Исследовать ряды на сходимость")).toBeInTheDocument();
     const later = screen.getByRole("region", { name: "Позже" });
@@ -154,7 +175,7 @@ describe("HomeworkBoard", () => {
   });
 
   it("uses the real lesson type and room of the schedule pair", async () => {
-    render(<HomeworkBoard />);
+    render(<HomeworkBoard />, { wrapper: UserProvider });
 
     const mathCard = (await screen.findByText("Исследовать ряды на сходимость")).closest(
       "article",
@@ -170,7 +191,7 @@ describe("HomeworkBoard", () => {
   });
 
   it("links to the schedule pair, not to the homework id", async () => {
-    render(<HomeworkBoard />);
+    render(<HomeworkBoard />, { wrapper: UserProvider });
 
     const mathCard = (await screen.findByText("Исследовать ряды на сходимость")).closest(
       "article",
@@ -188,7 +209,7 @@ describe("HomeworkBoard", () => {
 
   it("keeps the backlog below a four-column timeline and can collapse it", async () => {
     const user = userEvent.setup();
-    render(<HomeworkBoard />);
+    render(<HomeworkBoard />, { wrapper: UserProvider });
 
     await screen.findByText("Исследовать ряды на сходимость");
     const grid = document.querySelector(".kanban-grid")!;
@@ -215,7 +236,7 @@ describe("HomeworkBoard", () => {
 
   it("shows the backlog count in calendar mode", async () => {
     const user = userEvent.setup();
-    render(<HomeworkBoard />);
+    render(<HomeworkBoard />, { wrapper: UserProvider });
 
     await screen.findByText("Исследовать ряды на сходимость");
     await user.click(screen.getByRole("button", { name: "По дням недели" }));
@@ -237,7 +258,7 @@ describe("HomeworkBoard", () => {
       }),
     ]);
 
-    render(<HomeworkBoard />);
+    render(<HomeworkBoard />, { wrapper: UserProvider });
 
     const card = (
       await screen.findByText("Личная задача по матану")
@@ -248,7 +269,7 @@ describe("HomeworkBoard", () => {
 
   it("filters by subgroup and keeps group-wide homework visible", async () => {
     const user = userEvent.setup();
-    render(<HomeworkBoard />);
+    render(<HomeworkBoard />, { wrapper: UserProvider });
 
     await screen.findByText("Исследовать ряды на сходимость");
     await user.click(screen.getByRole("button", { name: "Подгруппа 2" }));
@@ -264,7 +285,7 @@ describe("HomeworkBoard", () => {
 
   it("switches to calendar mode by weekdays and displays 7 days", async () => {
     const user = userEvent.setup();
-    render(<HomeworkBoard />);
+    render(<HomeworkBoard />, { wrapper: UserProvider });
 
     await screen.findByText("Исследовать ряды на сходимость");
     await user.click(screen.getByRole("button", { name: "По дням недели" }));
@@ -285,7 +306,7 @@ describe("HomeworkBoard", () => {
 
   it("supports week navigation in calendar mode", async () => {
     const user = userEvent.setup();
-    render(<HomeworkBoard />);
+    render(<HomeworkBoard />, { wrapper: UserProvider });
 
     await screen.findByText("Исследовать ряды на сходимость");
     await user.click(screen.getByRole("button", { name: "По дням недели" }));
@@ -301,7 +322,7 @@ describe("HomeworkBoard", () => {
 
   it("toggles personal completion status when clicking the complete button", async () => {
     const user = userEvent.setup();
-    render(<HomeworkBoard />);
+    render(<HomeworkBoard />, { wrapper: UserProvider });
 
     const todaySection = await screen.findByRole("region", { name: "Сегодня" });
     const completeBtn = within(todaySection).getByRole("button", {
@@ -317,7 +338,7 @@ describe("HomeworkBoard", () => {
 
   it("allows author to suggest a personal task to the group", async () => {
     const user = userEvent.setup();
-    render(<HomeworkBoard />);
+    render(<HomeworkBoard />, { wrapper: UserProvider });
 
     await screen.findByText("Прочитать дополнительную литературу");
     const suggestBtn = screen.getByRole("button", { name: "Предложить в группу" });
@@ -342,7 +363,7 @@ describe("HomeworkBoard", () => {
     ]);
 
     const user = userEvent.setup();
-    render(<HomeworkBoard />);
+    render(<HomeworkBoard />, { wrapper: UserProvider });
 
     await screen.findByText("Конспект 5 главы");
     expect(screen.getByText("На модерации")).toBeInTheDocument();
@@ -385,7 +406,7 @@ describe("HomeworkBoard", () => {
     );
 
     const user = userEvent.setup();
-    render(<HomeworkBoard />);
+    render(<HomeworkBoard />, { wrapper: UserProvider });
 
     await screen.findByText("Конспект 5 главы");
     await user.click(screen.getByRole("button", { name: "Модерация" }));
@@ -416,7 +437,7 @@ describe("HomeworkBoard", () => {
     ]);
 
     const user = userEvent.setup();
-    render(<HomeworkBoard />);
+    render(<HomeworkBoard />, { wrapper: UserProvider });
 
     await screen.findByText("Конспект 5 главы");
     await user.click(screen.getByRole("button", { name: "Модерация" }));
@@ -446,7 +467,7 @@ describe("HomeworkBoard", () => {
     ]);
 
     const user = userEvent.setup();
-    render(<HomeworkBoard />);
+    render(<HomeworkBoard />, { wrapper: UserProvider });
 
     await screen.findByText("Сдать отчет по лабе");
     expect(screen.getByText("Участники задания:")).toBeInTheDocument();
@@ -480,7 +501,7 @@ describe("HomeworkBoard", () => {
       }),
     ]);
 
-    render(<HomeworkBoard />);
+    render(<HomeworkBoard />, { wrapper: UserProvider });
 
     expect(
       await screen.findByRole("button", { name: /Иван Петров/ }),
@@ -500,7 +521,7 @@ describe("HomeworkBoard", () => {
       }),
     ]);
 
-    render(<HomeworkBoard />);
+    render(<HomeworkBoard />, { wrapper: UserProvider });
 
     expect(
       await screen.findByText("Личная задача второй подгруппы"),
@@ -513,7 +534,7 @@ describe("HomeworkBoard", () => {
     );
 
     const user = userEvent.setup();
-    render(<HomeworkBoard />);
+    render(<HomeworkBoard />, { wrapper: UserProvider });
 
     await screen.findByText("Исследовать ряды на сходимость");
     const todaySection = screen.getByRole("region", { name: "Сегодня" });
@@ -553,7 +574,7 @@ describe("HomeworkBoard", () => {
     );
 
     const user = userEvent.setup();
-    render(<HomeworkBoard />);
+    render(<HomeworkBoard />, { wrapper: UserProvider });
 
     await screen.findByText("Сдать отчет по лабе");
     await user.click(screen.getByRole("button", { name: /Иван Петров/ }));
@@ -578,7 +599,7 @@ describe("HomeworkBoard", () => {
       apiPair({ id: "pair-math", subject: "Новое название пары" }),
     ]);
 
-    render(<HomeworkBoard />);
+    render(<HomeworkBoard />, { wrapper: UserProvider });
 
     expect(
       await screen.findByRole("heading", { name: "Новое название пары" }),
@@ -588,7 +609,7 @@ describe("HomeworkBoard", () => {
 
   it("opens the full homework in a modal with a copy action", async () => {
     const user = userEvent.setup();
-    render(<HomeworkBoard />);
+    render(<HomeworkBoard />, { wrapper: UserProvider });
 
     await screen.findByText("Исследовать ряды на сходимость");
     await user.click(
@@ -611,12 +632,12 @@ describe("HomeworkBoard", () => {
       apiUser({ id: "new-user", group_id: null, group_name: null }),
     );
 
-    render(<HomeworkBoard />);
+    render(<HomeworkBoard />, { wrapper: UserProvider });
 
     expect(
       await screen.findByRole("heading", { name: "Настройте учебную группу" }),
     ).toBeInTheDocument();
-    expect(mockedApi.getHomeworks).not.toHaveBeenCalled();
+    expect(mockedApi.getHomeworks).toHaveBeenCalled();
   });
 
   it("lets students create a personal task from the board while hiding creation from curators", async () => {
@@ -635,7 +656,7 @@ describe("HomeworkBoard", () => {
       }),
     );
 
-    const { unmount: unmountStudent } = render(<HomeworkBoard />);
+    const { unmount: unmountStudent } = render(<HomeworkBoard />, { wrapper: UserProvider });
     const addBtn = await screen.findByRole("button", { name: "Добавить задачу" });
     await user.click(addBtn);
 
@@ -662,7 +683,7 @@ describe("HomeworkBoard", () => {
 
     unmountStudent();
     mockedApi.getMe.mockResolvedValue(apiUser({ id: "curator-1", role: "curator" }));
-    const { unmount } = render(<HomeworkBoard />);
+    const { unmount } = render(<HomeworkBoard />, { wrapper: UserProvider });
     await waitFor(() => expect(mockedApi.getMe).toHaveBeenCalledTimes(2));
     expect(screen.queryByRole("button", { name: "Добавить задачу" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Добавить ДЗ" })).not.toBeInTheDocument();
@@ -697,7 +718,7 @@ describe("HomeworkBoard", () => {
       }),
     );
 
-    render(<HomeworkBoard />);
+    render(<HomeworkBoard />, { wrapper: UserProvider });
     await screen.findByText("Старая задача");
     await user.click(screen.getByRole("button", { name: "Редактировать" }));
 
@@ -751,7 +772,7 @@ describe("HomeworkBoard", () => {
       }),
     );
 
-    render(<HomeworkBoard />);
+    render(<HomeworkBoard />, { wrapper: UserProvider });
     expect(await screen.findByText("Отозвано")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Редактировать" }));

@@ -161,6 +161,46 @@ describe("HomeworkEditor", () => {
     });
   });
 
+  it("prefills the subgroup of the lesson the editor was opened from", async () => {
+    const algorithmsLesson = testLessons.find((lesson) =>
+      lesson.id.startsWith("algorithms"),
+    );
+
+    render(
+      <HomeworkEditor
+        open
+        lessons={algorithmsLesson ? [algorithmsLesson] : testLessons}
+        onClose={jest.fn()}
+        onSave={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("combobox", { name: "Подгруппа" })).toHaveTextContent(
+      "Подгруппа 2",
+    );
+  });
+
+  it("follows the subgroup when switching to a lesson of another subgroup", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <HomeworkEditor open lessons={testLessons} onClose={jest.fn()} onSave={jest.fn()} />,
+    );
+
+    expect(screen.getByRole("combobox", { name: "Подгруппа" })).toHaveTextContent(
+      "Вся группа",
+    );
+
+    await user.click(screen.getByRole("combobox", { name: "Пара" }));
+    await user.click(
+      screen.getByRole("option", { name: "Алгоритмы и структуры данных (Практика)" }),
+    );
+
+    expect(screen.getByRole("combobox", { name: "Подгруппа" })).toHaveTextContent(
+      "Подгруппа 2",
+    );
+  });
+
   it("validates empty prompt in assistant mode", async () => {
     const user = userEvent.setup();
     const onSave = jest.fn();

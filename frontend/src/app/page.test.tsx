@@ -75,6 +75,14 @@ describe("Home", () => {
     ).toBeGreaterThan(0);
   });
 
+  it("loads the profile once for the shell and the page", async () => {
+    render(<Home />);
+
+    await screen.findByRole("heading", { name: "Математический анализ" });
+
+    expect(mockedApi.getMe).toHaveBeenCalledTimes(1);
+  });
+
   it("redirects an anonymous visitor to the login page", async () => {
     mockedApi.getMe.mockResolvedValue(null);
 

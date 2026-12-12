@@ -251,7 +251,7 @@ function refreshSession(): Promise<boolean> {
   return refreshInFlight;
 }
 
-function redirectToLogin(): void {
+export function redirectToLogin(): void {
   if (
     typeof window !== "undefined" &&
     !window.location.pathname.startsWith("/login")
@@ -259,7 +259,7 @@ function redirectToLogin(): void {
     const returnTo = window.location.pathname + window.location.search;
     const target =
       returnTo && returnTo !== "/"
-        ? `/login?return_to=${encodeURIComponent(returnTo)}`
+        ? `/login?next=${encodeURIComponent(returnTo)}`
         : "/login";
     // Full reload after the session is gone: it drops stale client caches.
     window.location.href = target;
@@ -337,21 +337,30 @@ function scheduleImportQuery(scope: ApiScheduleImportScope): string {
   return `?${query.toString()}`;
 }
 
-export const api = {
-  async getMe(): Promise<ApiUser | null> {
-    try {
-      const res = await request(
-        "/api/auth/me",
-        { method: "GET" },
-        { skipAuthRedirect: true },
-      );
-      if (res.status === 401) {
-        return null;
-      }
-      return await handleResponse<ApiUser>(res);
-    } catch {
+async function fetchMe(): Promise<ApiUser | null> {
+  try {
+    const res = await request(
+      "/api/auth/me",
+      { method: "GET" },
+      { skipAuthRedirect: true },
+    );
+    if (res.status === 401) {
       return null;
     }
+    return await handleResponse<ApiUser>(res);
+  } catch {
+    return null;
+  }
+}
+
+let meInFlight: Promise<ApiUser | null> | null = null;
+
+export const api = {
+  async getMe(): Promise<ApiUser | null> {
+    meInFlight ??= fetchMe().finally(() => {
+      meInFlight = null;
+    });
+    return meInFlight;
   },
 
   async createGroup(data: { name: string; faculty?: string; university?: string }): Promise<ApiGroup> {
@@ -389,7 +398,7 @@ export const api = {
     group_id?: string;
     subgroup?: number;
     parity?: string;
-  }): Promise<ApiSchedulePair[]> {
+  } = {}): Promise<ApiSchedulePair[]> {
     const query = new URLSearchParams();
     if (params.group_name) query.set("group_name", params.group_name);
     if (params.group_id) query.set("group_id", params.group_id);

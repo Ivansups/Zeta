@@ -1,9 +1,10 @@
 "use client";
 
 import { Bell, ChevronRight, LogOut, Moon, Sun, UserRound } from "lucide-react";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { GroupSettings } from "@/components/group-settings";
+import { useUser } from "@/components/user-provider";
 import { api } from "@/lib/api";
 import {
   applyTheme,
@@ -17,29 +18,24 @@ const getServerTheme = (): ThemeMode => "light";
 export function ThemeSettings(): React.JSX.Element {
   const theme = useSyncExternalStore(subscribeTheme, resolveTheme, getServerTheme);
   const [notifications, setNotifications] = useState(true);
-  const [profile, setProfile] = useState<string | null>(null);
+  const { user } = useUser();
+  const profile = useMemo(() => {
+    if (!user) {
+      return null;
+    }
+    const name = user.display_name || user.username || `ID ${user.telegram_id}`;
+    const details = [
+      user.role === "elder" ? "староста" : user.role,
+      user.subgroup_number ? `подгруппа ${user.subgroup_number}` : "",
+    ].filter(Boolean);
+    return `${name}${details.length ? ` · ${details.join(" · ")}` : ""}`;
+  }, [user]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = resolveTheme();
   }, [theme]);
 
-  useEffect(() => {
-    let cancelled = false;
-    void api.getMe().then((user) => {
-      if (cancelled || !user) {
-        return;
-      }
-      const name = user.display_name || user.username || `ID ${user.telegram_id}`;
-      const details = [
-        user.role === "elder" ? "староста" : user.role,
-        user.subgroup_number ? `подгруппа ${user.subgroup_number}` : "",
-      ].filter(Boolean);
-      setProfile(`${name}${details.length ? ` · ${details.join(" · ")}` : ""}`);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+
 
   function changeTheme(nextTheme: ThemeMode): void {
     applyTheme(nextTheme);
