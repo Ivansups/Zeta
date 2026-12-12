@@ -7,6 +7,10 @@ import { apiHomework, apiUser } from "@/lib/test-fixtures";
 
 import HomeworkPage from "./page";
 
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: jest.fn(), push: jest.fn() }),
+}));
+
 jest.mock("@/lib/api", () => ({
   api: {
     getMe: jest.fn(),

@@ -293,6 +293,7 @@ a {
 
 .page-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
   gap: 24px;
@@ -327,6 +328,7 @@ a {
 .header-actions {
   display: flex;
   flex: 0 0 auto;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
@@ -858,18 +860,60 @@ a {
   overflow: visible;
 }
 
-.homework-view-meta {
+.homework-view-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.homework-view-chip {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: var(--surface-muted);
   color: var(--muted);
-  font-size: 13px;
-  line-height: 1.5;
-  margin: 0 0 16px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  padding: 4px 10px;
+}
+
+.homework-view-chip.is-accent {
+  border-color: var(--primary-border);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 600;
 }
 
 .homework-view-text {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-muted);
   color: var(--foreground);
   font-size: 14px;
   line-height: 1.6;
   overflow-wrap: anywhere;
+  padding: 16px 18px;
+}
+
+.homework-view-text .homework-description {
+  display: block;
+  overflow: visible;
+}
+
+.homework-view-text .homework-description p {
+  margin: 0 0 10px;
+}
+
+.homework-view-text .homework-description p:last-child,
+.homework-view-text .homework-description ul:last-child {
+  margin-bottom: 0;
+}
+
+.homework-view-text .homework-description ul {
+  margin: 0 0 10px;
 }
 
 .homework-open-btn {
@@ -1101,10 +1145,10 @@ a {
 /* Week Grid Tile */
 .week-grid {
   display: grid;
-  min-width: 840px;
-  grid-template-columns: repeat(5, minmax(160px, 1fr));
+  grid-template-columns: repeat(7, minmax(160px, 1fr));
   gap: 12px;
   overflow-x: auto;
+  padding-bottom: 6px;
   animation: card-enter var(--duration-enter) var(--ease-spring) both;
 }
 
@@ -1825,46 +1869,6 @@ textarea.input-text {
   padding: 2px 0;
 }
 
-.sidebar-login-prompt {
-  border-top: 1px solid var(--border);
-  padding: 14px 4px 0;
-}
-
-.sidebar-login-btn {
-  display: flex;
-  min-height: 38px;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--primary-soft);
-  color: var(--primary);
-  font-size: 13px;
-  font-weight: 600;
-  text-decoration: none;
-  padding: 0 12px;
-  transition: background-color var(--duration-fast) var(--ease-spring), transform var(--duration-fast) var(--ease-spring);
-}
-
-.sidebar-login-btn:hover {
-  background: var(--primary);
-  color: var(--surface);
-  transform: translateY(-1px);
-}
-
-.mobile-login-link {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  color: var(--primary);
-  font-size: 10px;
-  font-weight: 600;
-  text-decoration: none;
-}
-
 /* =========================================================
    Settings View (Clean Apple-Style Grouping)
    ========================================================= */
@@ -2188,9 +2192,17 @@ textarea.input-text {
   flex-wrap: wrap;
 }
 
+.homework-board-toolbar > div:first-child {
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
 .homework-board-controls {
   display: flex;
+  min-width: 0;
+  max-width: 100%;
   align-items: center;
+  justify-content: flex-end;
   gap: 12px;
   flex-wrap: wrap;
 }
@@ -2294,15 +2306,15 @@ textarea.input-text {
 
 .kanban-grid {
   display: grid;
-  grid-template-columns: repeat(var(--kanban-cols, 4), minmax(260px, 1fr));
+  grid-template-columns: repeat(var(--kanban-cols, 4), minmax(0, 1fr));
   gap: 16px;
-  overflow-x: auto;
   padding-bottom: 10px;
   animation: card-enter var(--duration-enter) var(--ease-spring) both;
 }
 
 .kanban-grid.is-calendar {
-  grid-template-columns: repeat(var(--kanban-cols, 7), minmax(260px, 1fr));
+  grid-template-columns: repeat(var(--kanban-cols, 7), minmax(230px, 1fr));
+  overflow-x: auto;
 }
 
 .homework-backlog {
@@ -3211,12 +3223,25 @@ textarea.input-text {
   .page-wrap {
     padding-inline: 24px;
   }
+  .page-header {
+    gap: 16px;
+  }
   .day-layout {
     grid-template-columns: minmax(0, 1fr);
   }
   .upcoming-panel {
     position: static;
     margin-top: 16px;
+  }
+  .homework-board-controls {
+    justify-content: flex-start;
+  }
+  .kanban-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .kanban-grid.is-calendar {
+    grid-template-columns: repeat(var(--kanban-cols, 7), minmax(230px, 1fr));
+    overflow-x: auto;
   }
 }
 
@@ -3317,14 +3342,53 @@ textarea.input-text {
     text-align: center;
   }
   .kanban-grid {
-    grid-template-columns: repeat(var(--kanban-cols, 4), minmax(260px, 80vw));
-    scroll-snap-type: x mandatory;
+    grid-template-columns: minmax(0, 1fr);
   }
   .kanban-grid.is-calendar {
-    grid-template-columns: repeat(var(--kanban-cols, 7), minmax(260px, 80vw));
+    grid-template-columns: repeat(var(--kanban-cols, 7), minmax(260px, 85vw));
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
   }
   .kanban-column {
+    min-height: 0;
     scroll-snap-align: start;
+  }
+}
+
+@media (max-width: 640px) {
+  .header-actions {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .header-actions .button {
+    width: 100%;
+    justify-content: center;
+    white-space: nowrap;
+  }
+  .header-actions .button-primary {
+    grid-column: 1 / -1;
+  }
+  .schedule-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .schedule-toolbar .segmented-control {
+    width: 100%;
+    flex: none;
+  }
+  .homework-board-controls {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .homework-board-controls .segmented-control,
+  .homework-board-controls .button {
+    width: 100%;
+  }
+  .homework-board-controls .button {
+    justify-content: center;
   }
 }
 

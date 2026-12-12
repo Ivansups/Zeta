@@ -1,7 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import LoginPage from "./page";
+import LoginPage, { resolveLoginDestination } from "./page";
 
 describe("LoginPage", () => {
   const originalFetch = global.fetch;
@@ -158,5 +158,28 @@ describe("LoginPage", () => {
       screen.getByText(/Профиль Тестовый пользователь подтверждён/),
     ).toBeInTheDocument();
     delete process.env.NEXT_PUBLIC_ENABLE_DEV_LOGIN;
+  });
+});
+
+describe("resolveLoginDestination", () => {
+  it("returns to the page requested by the proxy", () => {
+    expect(resolveLoginDestination(null, "/homework?tab=days")).toBe(
+      "/homework?tab=days",
+    );
+  });
+
+  it("prefers an invite link over the requested page", () => {
+    expect(resolveLoginDestination("invite token", "/admin")).toBe(
+      "/invite/invite%20token",
+    );
+  });
+
+  it("ignores absolute redirects", () => {
+    expect(resolveLoginDestination(null, "//evil.example")).toBe("/");
+    expect(resolveLoginDestination(null, "https://evil.example")).toBe("/");
+  });
+
+  it("ignores backslash redirects that browsers normalize to another host", () => {
+    expect(resolveLoginDestination(null, "/\\evil.example")).toBe("/");
   });
 });

@@ -1,14 +1,20 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 
 import { api } from "@/lib/api";
 import { apiUser } from "@/lib/test-fixtures";
 
 import { AppShell, toShellUser } from "./app-shell";
 
+const replaceMock = jest.fn();
+
 jest.mock("@/lib/api", () => ({
   api: {
     getMe: jest.fn(),
   },
+}));
+
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: replaceMock, push: jest.fn() }),
 }));
 
 const mockedApi = api as jest.Mocked<typeof api>;
@@ -53,6 +59,7 @@ describe("toShellUser", () => {
 describe("AppShell profile", () => {
   beforeEach(() => {
     mockedApi.getMe.mockReset();
+    replaceMock.mockReset();
   });
 
   it("does not flash the login prompt while the profile is loading", () => {
@@ -90,7 +97,7 @@ describe("AppShell profile", () => {
     ).toHaveAttribute("href", "/settings");
   });
 
-  it("shows the login prompt when there is no session", async () => {
+  it("redirects to login when there is no session", async () => {
     mockedApi.getMe.mockResolvedValue(null);
 
     render(
@@ -99,8 +106,11 @@ describe("AppShell profile", () => {
       </AppShell>,
     );
 
+    await waitFor(() =>
+      expect(replaceMock).toHaveBeenCalledWith("/login"),
+    );
     expect(
-      await screen.findAllByRole("link", { name: "Войти через Telegram" }),
-    ).not.toHaveLength(0);
+      screen.queryByRole("link", { name: "Войти через Telegram" }),
+    ).not.toBeInTheDocument();
   });
 });

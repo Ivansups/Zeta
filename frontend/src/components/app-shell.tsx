@@ -5,11 +5,11 @@ import {
   CalendarDays,
   GraduationCap,
   LayoutDashboard,
-  LogIn,
   Settings,
   ShieldCheck,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { ToastProvider } from "@/components/ui/toast";
@@ -72,6 +72,7 @@ export function toShellUser(user: ApiUser): ShellUser {
 }
 
 export function AppShell({ active, children, user }: AppShellProps): React.JSX.Element {
+  const router = useRouter();
   const [currentUser, setCurrentUser] = useState<ShellUser | null | undefined>(user);
   const semester = currentSemesterLabel(new Date());
   const week = currentStudyWeek(new Date());
@@ -84,9 +85,19 @@ export function AppShell({ active, children, user }: AppShellProps): React.JSX.E
 
     function fetchUser(): void {
       void api.getMe().then((remote) => {
-        if (!cancelled) {
-          setCurrentUser(remote ? toShellUser(remote) : null);
+        if (cancelled) {
+          return;
         }
+        if (!remote) {
+          const returnTo = `${window.location.pathname}${window.location.search}`;
+          router.replace(
+            returnTo && returnTo !== "/"
+              ? `/login?next=${encodeURIComponent(returnTo)}`
+              : "/login",
+          );
+          return;
+        }
+        setCurrentUser(toShellUser(remote));
       });
     }
 
@@ -102,9 +113,8 @@ export function AppShell({ active, children, user }: AppShellProps): React.JSX.E
       cancelled = true;
       window.removeEventListener("user-updated", handleUserUpdated);
     };
-  }, [user]);
+  }, [user, router]);
 
-  const isLoadingUser = user === undefined && currentUser === undefined;
   const displayedUser = user !== undefined ? user : currentUser;
   const avatarLabel = displayedUser
     ? displayedUser.initials || displayedUser.name.slice(0, 2).toUpperCase()
@@ -161,7 +171,7 @@ export function AppShell({ active, children, user }: AppShellProps): React.JSX.E
                 <span className="profile-badge">{displayedUser.badge}</span>
               </div>
             </Link>
-          ) : isLoadingUser ? (
+          ) : (
             <div
               className="profile-row profile-skeleton"
               role="status"
@@ -172,13 +182,6 @@ export function AppShell({ active, children, user }: AppShellProps): React.JSX.E
                 <span className="skeleton-bar" />
                 <span className="skeleton-bar skeleton-bar-short" />
               </div>
-            </div>
-          ) : (
-            <div className="sidebar-login-prompt">
-              <Link className="sidebar-login-btn" href="/login">
-                <LogIn size={18} strokeWidth={2} />
-                <span>Войти через Telegram</span>
-              </Link>
             </div>
           )}
         </aside>
@@ -212,16 +215,6 @@ export function AppShell({ active, children, user }: AppShellProps): React.JSX.E
               </Link>
             );
           })}
-          {displayedUser === null ? (
-            <Link
-              className="mobile-login-link"
-              href="/login"
-              aria-label="Войти через Telegram"
-            >
-              <LogIn size={21} strokeWidth={1.9} />
-              <span>Вход</span>
-            </Link>
-          ) : null}
         </nav>
       </div>
     </ToastProvider>

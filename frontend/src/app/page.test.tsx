@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { api } from "@/lib/api";
@@ -6,6 +6,12 @@ import { apiPair, apiUser } from "@/lib/test-fixtures";
 import { currentDayName } from "@/lib/week";
 
 import Home from "./page";
+
+const mockReplace = jest.fn();
+
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: mockReplace, push: jest.fn() }),
+}));
 
 jest.mock("@/lib/api", () => ({
   api: {
@@ -69,13 +75,11 @@ describe("Home", () => {
     ).toBeGreaterThan(0);
   });
 
-  it("shows the Telegram login prompt for an anonymous visitor", async () => {
+  it("redirects an anonymous visitor to the login page", async () => {
     mockedApi.getMe.mockResolvedValue(null);
 
     render(<Home />);
 
-    expect(
-      (await screen.findAllByRole("link", { name: /Войти через Telegram/i })).length,
-    ).toBeGreaterThan(0);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/login"));
   });
 });

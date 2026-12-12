@@ -58,7 +58,16 @@ export function HomeworkView({
       }
     >
       {data.meta.length > 0 ? (
-        <p className="homework-view-meta">{data.meta.join(" · ")}</p>
+        <div className="homework-view-chips">
+          {data.meta.map((item, index) => (
+            <span
+              key={`${index}-${item}`}
+              className={`homework-view-chip${index === 0 ? " is-accent" : ""}`}
+            >
+              {item}
+            </span>
+          ))}
+        </div>
       ) : null}
       <div className="homework-view-text">
         <HomeworkDescription text={data.description} />
