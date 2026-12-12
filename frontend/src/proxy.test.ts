@@ -47,6 +47,24 @@ describe("proxy", () => {
     expect(response.headers.get("location")).toBeNull();
   });
 
+  it("mirrors a live session into a readable marker cookie", () => {
+    const response = proxy(makeRequest("/", "jwt"));
+
+    expect(response.cookies.get("zeta-session")?.value).toBe("1");
+  });
+
+  it("drops the marker cookie for a visitor without a session", () => {
+    const response = proxy(makeRequest("/login"));
+
+    expect(response.cookies.get("zeta-session")?.value).toBe("");
+  });
+
+  it("drops the marker cookie together with the login redirect", () => {
+    const response = proxy(makeRequest("/admin"));
+
+    expect(response.cookies.get("zeta-session")?.value).toBe("");
+  });
+
   it("lets the page render when only the refresh token is left", () => {
     const request = new NextRequest(new URL("http://localhost/"));
     request.cookies.set("refresh_token", "refresh");

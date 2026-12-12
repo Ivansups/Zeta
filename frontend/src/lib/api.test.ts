@@ -50,6 +50,7 @@ describe("api.getMe", () => {
 describe("api session refresh", () => {
   beforeEach(() => {
     window.localStorage.clear();
+    document.cookie = `${SESSION_MARKER}=; max-age=0; path=/`;
     window.history.replaceState({}, "", "/");
     jest.resetModules();
   });
@@ -74,7 +75,7 @@ describe("api session refresh", () => {
   });
 
   it("refreshes once and retries the request when the marker exists", async () => {
-    window.localStorage.setItem(SESSION_MARKER, "1");
+    document.cookie = `${SESSION_MARKER}=1; path=/`;
     let meCalls = 0;
     const fetchMock = jest.fn((url: string) => {
       if (url === "/api/auth/me") {
@@ -96,7 +97,7 @@ describe("api session refresh", () => {
   });
 
   it("attempts the refresh only once per page load", async () => {
-    window.localStorage.setItem(SESSION_MARKER, "1");
+    document.cookie = `${SESSION_MARKER}=1; path=/`;
     window.history.replaceState({}, "", "/login");
     const fetchMock = jest.fn(() => Promise.resolve(mockResponse(401)));
     global.fetch = fetchMock as unknown as typeof fetch;
@@ -109,38 +110,21 @@ describe("api session refresh", () => {
     expect(refreshCalls(fetchMock)).toHaveLength(1);
   });
 
-  it("forgets the session marker when the refresh is rejected", async () => {
-    window.localStorage.setItem(SESSION_MARKER, "1");
-    global.fetch = jest.fn(() =>
-      Promise.resolve(mockResponse(401)),
-    ) as unknown as typeof fetch;
+  it("refreshes a restored session that never wrote a client-side marker", async () => {
+    document.cookie = `${SESSION_MARKER}=1; path=/`;
+    let meCalls = 0;
+    global.fetch = jest.fn((url: string) => {
+      if (url === "/api/auth/me") {
+        meCalls += 1;
+        return Promise.resolve(
+          meCalls === 1 ? mockResponse(401) : mockResponse(200, { id: "user-1" }),
+        );
+      }
+      return Promise.resolve(mockResponse(200));
+    }) as unknown as typeof fetch;
     const { api: freshApi } = await import("./api");
 
-    await freshApi.getMe();
-
-    expect(window.localStorage.getItem(SESSION_MARKER)).toBeNull();
-  });
-
-  it("forgets the session marker on logout", async () => {
-    window.localStorage.setItem(SESSION_MARKER, "1");
-    global.fetch = jest.fn(() =>
-      Promise.resolve(mockResponse(204)),
-    ) as unknown as typeof fetch;
-    const { api: freshApi } = await import("./api");
-
-    await freshApi.logout();
-
-    expect(window.localStorage.getItem(SESSION_MARKER)).toBeNull();
-  });
-
-  it("remembers the session after a successful identity call", async () => {
-    global.fetch = jest.fn(() =>
-      Promise.resolve(mockResponse(200, { id: "user-1" })),
-    ) as unknown as typeof fetch;
-    const { api: freshApi } = await import("./api");
-
-    await freshApi.getMe();
-
-    expect(window.localStorage.getItem(SESSION_MARKER)).toBe("1");
+    await expect(freshApi.getMe()).resolves.toEqual({ id: "user-1" });
+    expect(window.localStorage.getItem("zeta-session")).toBeNull();
   });
 });

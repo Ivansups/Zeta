@@ -229,22 +229,11 @@ export type ApiInvitePreview = {
 
 const SESSION_MARKER_KEY = "zeta-session";
 
-/**
- * The auth cookies are httpOnly, so the client keeps its own hint that this
- * browser has a session. Without it an anonymous visitor would still POST
- * /auth/refresh, and a burst of those 401s gets the visitor banned by the
- * proxy's crowdsec bouncer.
- */
+/** The auth cookies are httpOnly; the proxy mirrors them into this marker. */
 function hasSessionMarker(): boolean {
-  return window.localStorage.getItem(SESSION_MARKER_KEY) === "1";
-}
-
-function rememberSession(): void {
-  window.localStorage.setItem(SESSION_MARKER_KEY, "1");
-}
-
-function forgetSession(): void {
-  window.localStorage.removeItem(SESSION_MARKER_KEY);
+  return document.cookie
+    .split(";")
+    .some((cookie) => cookie.trim() === `${SESSION_MARKER_KEY}=1`);
 }
 
 let refreshInFlight: Promise<boolean> | null = null;
@@ -256,16 +245,8 @@ let refreshInFlight: Promise<boolean> | null = null;
 function refreshSession(): Promise<boolean> {
   refreshInFlight ??= hasSessionMarker()
     ? fetch("/api/auth/refresh", { method: "POST" })
-        .then((response) => {
-          if (!response.ok) {
-            forgetSession();
-          }
-          return response.ok;
-        })
-        .catch(() => {
-          forgetSession();
-          return false;
-        })
+        .then((response) => response.ok)
+        .catch(() => false)
     : Promise.resolve(false);
   return refreshInFlight;
 }
@@ -367,9 +348,7 @@ export const api = {
       if (res.status === 401) {
         return null;
       }
-      const user = await handleResponse<ApiUser>(res);
-      rememberSession();
-      return user;
+      return await handleResponse<ApiUser>(res);
     } catch {
       return null;
     }
@@ -387,7 +366,6 @@ export const api = {
 
   async logout(): Promise<void> {
     await request("/api/auth/logout", { method: "POST" });
-    forgetSession();
   },
 
   async getDaySchedule(params: {
