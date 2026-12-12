@@ -1,4 +1,5 @@
-import { BookOpen, GraduationCap, MapPin, Pencil, Plus, Trash2 } from "lucide-react";
+import { BookOpen, GraduationCap, MapPin, Pencil, Plus } from "lucide-react";
+import { memo } from "react";
 
 import { HomeworkDescription } from "@/components/homework-description";
 import type { Lesson } from "@/lib/types";
@@ -9,18 +10,18 @@ export type LessonCardProps = {
   canManage?: boolean;
   onAddHomework?: (lesson: Lesson) => void;
   onEditHomework?: (lesson: Lesson) => void;
+  onViewHomework?: (lesson: Lesson) => void;
   onEditPair?: (lesson: Lesson) => void;
-  onDeletePair?: (lesson: Lesson) => void;
 };
 
-export function LessonCard({
+export const LessonCard = memo(function LessonCard({
   lesson,
   focused = false,
   canManage = false,
   onAddHomework,
   onEditHomework,
+  onViewHomework,
   onEditPair,
-  onDeletePair,
 }: LessonCardProps): React.JSX.Element {
   return (
     <article
@@ -56,18 +57,6 @@ export function LessonCard({
                 <Pencil size={14} />
               </button>
             ) : null}
-            {canManage && onDeletePair ? (
-              <button
-                type="button"
-                className="icon-button"
-                onClick={() => onDeletePair(lesson)}
-                aria-label={`Удалить пару ${lesson.subject}`}
-                style={{ padding: "4px", background: "none", border: "none", cursor: "pointer", color: "var(--danger, #ef4444)" }}
-                title="Удалить пару"
-              >
-                <Trash2 size={14} />
-              </button>
-            ) : null}
           </div>
         </div>
         <p className="lesson-meta">
@@ -86,16 +75,28 @@ export function LessonCard({
             <div className="homework-inline-body">
               <div className="homework-inline-header">
                 <strong>Домашнее задание</strong>
-                {canManage && onEditHomework ? (
-                  <button
-                    className="homework-edit-btn"
-                    type="button"
-                    onClick={() => onEditHomework(lesson)}
-                    aria-label={`Изменить задание для ${lesson.subject}`}
-                  >
-                    Изменить
-                  </button>
-                ) : null}
+                <div className="homework-inline-actions">
+                  {onViewHomework ? (
+                    <button
+                      className="homework-edit-btn"
+                      type="button"
+                      onClick={() => onViewHomework(lesson)}
+                      aria-label={`Открыть задание ${lesson.subject}`}
+                    >
+                      Открыть
+                    </button>
+                  ) : null}
+                  {canManage && onEditHomework ? (
+                    <button
+                      className="homework-edit-btn"
+                      type="button"
+                      onClick={() => onEditHomework(lesson)}
+                      aria-label={`Изменить задание для ${lesson.subject}`}
+                    >
+                      Изменить
+                    </button>
+                  ) : null}
+                </div>
               </div>
               <HomeworkDescription text={lesson.homework.description} />
             </div>
@@ -119,4 +120,4 @@ export function LessonCard({
       </div>
     </article>
   );
-}
+});

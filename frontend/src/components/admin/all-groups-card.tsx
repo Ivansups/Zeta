@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { GroupListSkeleton } from "@/components/ui/skeleton";
 import type { ApiGroupAdminSummary } from "@/lib/api";
 
 interface AllGroupsCardProps {
@@ -36,7 +37,7 @@ export function AllGroupsCard({
   }
 
   if (loading) {
-    return <p className="kanban-empty">Загрузка списка групп...</p>;
+    return <GroupListSkeleton />;
   }
 
   if (groups.length === 0) {

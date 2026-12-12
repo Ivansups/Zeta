@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useToast } from "@/components/ui/toast";
+import { useUser } from "@/components/user-provider";
 import {
   api,
   type ApiGroup,
@@ -35,8 +36,8 @@ const ROLE_CARDS: ReadonlyArray<{
 }> = [
   {
     role: "helper",
-    title: "Помощник",
-    description: "Ссылка для назначения помощника старосты",
+    title: "Зам старосты",
+    description: "Ссылка для назначения заместителя старосты",
   },
   {
     role: "curator",
@@ -65,7 +66,7 @@ function toStudent(user: ApiUser, index: number): Student {
     user.role === "elder"
       ? "Староста"
       : user.role === "helper"
-        ? "Помощник"
+        ? "Зам старосты"
         : "Студент";
 
   return {
@@ -117,6 +118,7 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 export function AdminPanel(): React.JSX.Element {
+  const { user: currentUser, reload } = useUser();
   const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState<Tab>("invites");
   const [invitations, setInvitations] = useState<SubgroupInvitation[]>([
@@ -138,114 +140,156 @@ export function AdminPanel(): React.JSX.Element {
     new Map(),
   );
   const [canManage, setCanManage] = useState(false);
-  const [currentUser, setCurrentUser] = useState<ApiUser | null>(null);
   const [adminGroups, setAdminGroups] = useState<ApiGroupAdminSummary[]>([]);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [helperGroups, setHelperGroups] = useState<ApiGroup[]>([]);
+  const contextCacheRef = useRef<{ invites: ApiInvite[]; users: ApiUser[] } | null>(null);
 
-  const loadGroupContext = useCallback(async (groupId: string | null): Promise<void> => {
-    const [remoteInvites, remoteUsers] = await Promise.all([
-      api.listInvites().catch(() => [] as ApiInvite[]),
-      api.listUsers().catch(() => [] as ApiUser[]),
-    ]);
+  const applyGroupContext = useCallback(
+    (groupId: string | null, remoteInvites: ApiInvite[], remoteUsers: ApiUser[]): void => {
+      // Admins see every group; the panel always works in one group context.
+      // Revoked and expired links must never be presented as active.
+      const activeInvites = remoteInvites.filter(isActiveInvite);
+      const scopedInvites = groupId
+        ? activeInvites.filter((invite) => invite.group_id === groupId)
+        : activeInvites;
+      const scopedUsers = groupId
+        ? remoteUsers.filter((user) => user.group_id === groupId)
+        : remoteUsers;
 
-    // Admins see every group; the panel always works in one group context.
-    // Revoked and expired links must never be presented as active.
-    const activeInvites = remoteInvites.filter(isActiveInvite);
-    const scopedInvites = groupId
-      ? activeInvites.filter((invite) => invite.group_id === groupId)
-      : activeInvites;
-    const scopedUsers = groupId
-      ? remoteUsers.filter((user) => user.group_id === groupId)
-      : remoteUsers;
-
-    setInvitations((current) =>
-      current.map((invitation) => {
-        const found = scopedInvites.find(
-          (invite) => invite.subgroup_number === invitation.subgroup,
-        );
-        return {
-          subgroup: invitation.subgroup,
-          link: null,
-          id: found?.id,
-          expiresAt: found?.expires_at ?? null,
-        };
-      }),
-    );
-    const subgroupMap = new Map<Subgroup, string>();
-    for (const invite of scopedInvites) {
-      if (
-        (invite.subgroup_number === 1 || invite.subgroup_number === 2) &&
-        !subgroupMap.has(invite.subgroup_number as Subgroup)
-      ) {
-        subgroupMap.set(invite.subgroup_number as Subgroup, invite.id);
-      }
-    }
-    setInviteIds(subgroupMap);
-
-    const roleInvites = scopedInvites.filter(
-      (invite) => invite.role === "helper" || invite.role === "curator",
-    );
-    setRoleInvitations({
-      helper: activeRoleInvite(roleInvites.find((invite) => invite.role === "helper")),
-      curator: activeRoleInvite(
-        roleInvites.find((invite) => invite.role === "curator"),
-      ),
-    });
-    const roleMap = new Map<RoleKind, string>();
-    for (const invite of roleInvites) {
-      const role = invite.role as RoleKind;
-      if (!roleMap.has(role)) {
-        roleMap.set(role, invite.id);
-      }
-    }
-    setRoleInviteIds(roleMap);
-
-    const mapped = scopedUsers.map(toStudent);
-    setStudents(mapped);
-    setStudentRoles(new Map(mapped.map((student) => [student.id, student.role])));
-  }, []);
-
-  useEffect(() => {
-    async function loadData(): Promise<void> {
-      const user = await api.getMe();
-      if (!user) return;
-      setCurrentUser(user);
-
-      const urlTab = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("tab") : null;
-
-      if (user.role === "admin") {
-        setCanManage(true);
-        if (urlTab === "create_group") {
-          setActiveTab("create_group");
-        } else {
-          setActiveTab("all_groups");
+      setInvitations((current) =>
+        current.map((invitation) => {
+          const found = scopedInvites.find(
+            (invite) => invite.subgroup_number === invitation.subgroup,
+          );
+          return {
+            subgroup: invitation.subgroup,
+            link: null,
+            id: found?.id,
+            expiresAt: found?.expires_at ?? null,
+          };
+        }),
+      );
+      const subgroupMap = new Map<Subgroup, string>();
+      for (const invite of scopedInvites) {
+        if (
+          (invite.subgroup_number === 1 || invite.subgroup_number === 2) &&
+          !subgroupMap.has(invite.subgroup_number as Subgroup)
+        ) {
+          subgroupMap.set(invite.subgroup_number as Subgroup, invite.id);
         }
-        const groups = await api.listAdminGroups().catch(() => [] as ApiGroupAdminSummary[]);
-        setAdminGroups(groups);
-        await loadGroupContext(null);
+      }
+      setInviteIds(subgroupMap);
+
+      const roleInvites = scopedInvites.filter(
+        (invite) => invite.role === "helper" || invite.role === "curator",
+      );
+      setRoleInvitations({
+        helper: activeRoleInvite(roleInvites.find((invite) => invite.role === "helper")),
+        curator: activeRoleInvite(
+          roleInvites.find((invite) => invite.role === "curator"),
+        ),
+      });
+      const roleMap = new Map<RoleKind, string>();
+      for (const invite of roleInvites) {
+        const role = invite.role as RoleKind;
+        if (!roleMap.has(role)) {
+          roleMap.set(role, invite.id);
+        }
+      }
+      setRoleInviteIds(roleMap);
+
+      const mapped = scopedUsers.map(toStudent);
+      setStudents(mapped);
+      setStudentRoles(new Map(mapped.map((student) => [student.id, student.role])));
+    },
+    [],
+  );
+
+  const loadGroupContext = useCallback(
+    async (
+      groupId: string | null,
+      options?: { signal?: AbortSignal; forceRefresh?: boolean },
+    ): Promise<void> => {
+      if (!options?.forceRefresh && contextCacheRef.current) {
+        applyGroupContext(
+          groupId,
+          contextCacheRef.current.invites,
+          contextCacheRef.current.users,
+        );
         return;
       }
 
-      if (!user.group_id) {
+      const [remoteInvites, remoteUsers] = await Promise.all([
+        api.listInvites({ signal: options?.signal }).catch(() => [] as ApiInvite[]),
+        api.listUsers({ signal: options?.signal }).catch(() => [] as ApiUser[]),
+      ]);
+      if (options?.signal?.aborted) {
+        return;
+      }
+
+      contextCacheRef.current = { invites: remoteInvites, users: remoteUsers };
+      applyGroupContext(groupId, remoteInvites, remoteUsers);
+    },
+    [applyGroupContext],
+  );
+
+  useEffect(() => {
+    if (!currentUser) return;
+    const controller = new AbortController();
+
+    async function loadData(): Promise<void> {
+      if (!currentUser) return;
+      const urlTab =
+        typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("tab")
+          : null;
+
+      if (currentUser.role === "admin") {
+        setCanManage(true);
+        setActiveTab(urlTab === "create_group" ? "create_group" : "all_groups");
+        const [groups] = await Promise.all([
+          api
+            .listAdminGroups({ signal: controller.signal })
+            .catch(() => [] as ApiGroupAdminSummary[]),
+          loadGroupContext(null, { signal: controller.signal, forceRefresh: true }),
+        ]);
+        if (!controller.signal.aborted) {
+          setAdminGroups(groups);
+        }
+        return;
+      }
+
+      if (!currentUser.group_id) {
         setActiveTab("create_group");
         return;
       }
       setActiveTab("invites");
 
-      if (user.role === "helper") {
-        const myHelpers = await api.listMyHelperGroups().catch(() => [] as ApiGroup[]);
-        setHelperGroups(myHelpers);
+      if (currentUser.role === "helper") {
+        const myHelpers = await api
+          .listMyHelperGroups({ signal: controller.signal })
+          .catch(() => [] as ApiGroup[]);
+        if (!controller.signal.aborted) {
+          setHelperGroups(myHelpers);
+        }
       }
 
-      if (user.role !== "elder") {
+      if (currentUser.role !== "elder") {
         return;
       }
       setCanManage(true);
-      await loadGroupContext(user.group_id);
+      await loadGroupContext(currentUser.group_id, {
+        signal: controller.signal,
+        forceRefresh: true,
+      });
     }
+
     void loadData();
-  }, [loadGroupContext]);
+    return () => {
+      controller.abort();
+    };
+  }, [currentUser, loadGroupContext]);
 
   const showCreateGroupTab = !currentUser?.group_id || currentUser?.role === "admin";
 
@@ -383,76 +427,67 @@ export function AdminPanel(): React.JSX.Element {
     }
   }
 
-  async function makeHead(student: Student): Promise<void> {
-    try {
-      await api.setUserRole(student.id, "elder");
-      setStudentRoles(
-        new Map(
-          students.map((item) => [
-            item.id,
-            item.id === student.id ? "Староста" : "Студент",
-          ]),
-        ),
-      );
-      showToast(`${student.name} теперь староста`);
-    } catch {
-      showToast("Не удалось сменить старосту. Попробуй позже.");
-    }
-  }
-
-  async function handleSetRole(
-    student: Student,
-    role: "elder" | "helper" | "student",
-  ): Promise<void> {
-    try {
-      await api.setUserRole(student.id, role);
-      const newRoleLabel: Student["role"] =
-        role === "elder" ? "Староста" : role === "helper" ? "Помощник" : "Студент";
-      setStudentRoles(
-        new Map(
-          students.map((item) => {
+  const handleSetRole = useCallback(
+    async (
+      student: Student,
+      role: "elder" | "helper" | "student",
+    ): Promise<void> => {
+      try {
+        await api.setUserRole(student.id, role);
+        const newRoleLabel: Student["role"] =
+          role === "elder" ? "Староста" : role === "helper" ? "Зам старосты" : "Студент";
+        setStudentRoles((prev) => {
+          const next = new Map<string, Student["role"]>();
+          for (const item of students) {
             if (role === "elder") {
-              return [
+              const currentRole = prev.get(item.id) ?? item.role;
+              next.set(
                 item.id,
                 item.id === student.id
                   ? "Староста"
-                  : item.id === currentUser?.id
+                  : currentRole === "Староста" || item.id === currentUser?.id
                     ? "Студент"
-                    : studentRoles.get(item.id) ?? item.role,
-              ];
+                    : currentRole,
+              );
+            } else {
+              next.set(
+                item.id,
+                item.id === student.id ? newRoleLabel : prev.get(item.id) ?? item.role,
+              );
             }
-            return [
-              item.id,
-              item.id === student.id ? newRoleLabel : studentRoles.get(item.id) ?? item.role,
-            ];
-          }),
-        ),
-      );
-      showToast(`${student.name} теперь ${newRoleLabel.toLowerCase()}`);
-    } catch {
-      showToast("Не удалось изменить роль. Попробуй позже.");
-    }
-  }
+          }
+          return next;
+        });
+        showToast(`${student.name} теперь ${newRoleLabel.toLowerCase()}`);
+      } catch {
+        showToast("Не удалось изменить роль. Попробуй позже.");
+      }
+    },
+    [students, currentUser?.id, showToast],
+  );
+
+  const handleMakeHead = useCallback(
+    (student: Student): Promise<void> => handleSetRole(student, "elder"),
+    [handleSetRole],
+  );
 
   async function handleGroupCreated(groupName: string): Promise<void> {
     showToast(`Группа «${groupName}» успешно создана! Вы назначены старостой.`);
-    const updated = await api.getMe();
+    const updated = await reload();
     if (updated) {
-      setCurrentUser(updated);
       setCanManage(true);
       setActiveTab("invites");
-      await loadGroupContext(updated.group_id ?? null);
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(new CustomEvent("user-updated"));
-      }
     }
   }
 
-  async function handleSelectGroup(groupId: string): Promise<void> {
-    setSelectedGroupId(groupId);
-    await loadGroupContext(groupId);
-    showToast("Выбрана активная группа для управления");
-  }
+  const handleSelectGroup = useCallback(
+    async (groupId: string): Promise<void> => {
+      setSelectedGroupId(groupId);
+      await loadGroupContext(groupId);
+      showToast("Выбрана активная группа для управления");
+    },
+    [loadGroupContext, showToast],
+  );
 
   async function handleSetElder(groupId: string, userId: string): Promise<void> {
     try {
@@ -578,7 +613,7 @@ export function AdminPanel(): React.JSX.Element {
           <StudentsList
             students={students}
             studentRoles={studentRoles}
-            onMakeHead={makeHead}
+            onMakeHead={handleMakeHead}
             onSetRole={handleSetRole}
           />
         </div>

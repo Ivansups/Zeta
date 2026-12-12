@@ -110,6 +110,20 @@ describe("api session refresh", () => {
     expect(refreshCalls(fetchMock)).toHaveLength(1);
   });
 
+  it("shares one identity request between simultaneous callers", async () => {
+    global.fetch = jest.fn(() =>
+      Promise.resolve(mockResponse(200, { id: "user-1" })),
+    ) as unknown as typeof fetch;
+    const { api: freshApi } = await import("./api");
+
+    await Promise.all([freshApi.getMe(), freshApi.getMe()]);
+
+    const meCalls = (global.fetch as jest.Mock).mock.calls.filter(
+      ([url]) => url === "/api/auth/me",
+    );
+    expect(meCalls).toHaveLength(1);
+  });
+
   it("refreshes a restored session that never wrote a client-side marker", async () => {
     document.cookie = `${SESSION_MARKER}=1; path=/`;
     let meCalls = 0;
@@ -126,5 +140,29 @@ describe("api session refresh", () => {
 
     await expect(freshApi.getMe()).resolves.toEqual({ id: "user-1" });
     expect(window.localStorage.getItem("zeta-session")).toBeNull();
+  });
+
+  it("refreshes again when a later request gets 401 after a successful refresh", async () => {
+    document.cookie = `${SESSION_MARKER}=1; path=/`;
+    let hwCalls = 0;
+    const fetchMock = jest.fn((url: string) => {
+      if (url === "/api/homework") {
+        hwCalls += 1;
+        // Calls 1 & 3 return 401 (expired token), calls 2 & 4 succeed after refresh.
+        return Promise.resolve(
+          hwCalls === 1 || hwCalls === 3 ? mockResponse(401) : mockResponse(200, []),
+        );
+      }
+      if (url === "/api/auth/refresh") {
+        return Promise.resolve(mockResponse(200));
+      }
+      return Promise.reject(new Error(`Unhandled URL: ${url}`));
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const { api: freshApi } = await import("./api");
+
+    await expect(freshApi.getHomeworks()).resolves.toEqual([]);
+    await expect(freshApi.getHomeworks()).resolves.toEqual([]);
+    expect(refreshCalls(fetchMock)).toHaveLength(2);
   });
 });

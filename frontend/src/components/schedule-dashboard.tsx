@@ -7,11 +7,12 @@ import {
   Pencil,
   Plus,
   Sparkles,
-  Trash2,
   X,
 } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { ScheduleSkeleton } from "@/components/ui/skeleton";
 import {
   api,
   type ApiHomework,
@@ -30,15 +31,30 @@ import {
   currentStudyWeek,
   formatDayCaption,
   shortDayName,
+  studyWeekParity,
 } from "@/lib/week";
 
 import { HomeworkEditor } from "./homework-editor";
+import { HomeworkView, type HomeworkViewData } from "./homework-view";
+import { useUser } from "./user-provider";
 import { LessonCard } from "./lesson-card";
 import { OnboardingCard } from "./onboarding-card";
 import { ScheduleExcelModal } from "./schedule-excel-modal";
 import { SchedulePairEditor } from "./schedule-pair-editor";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const PARITY_STORAGE_KEY = "zeta.schedule.parity";
+
+function storedParity(): WeekParityFilter | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  const value = window.localStorage.getItem(PARITY_STORAGE_KEY);
+  return value === "all" || value === "numerator" || value === "denominator"
+    ? value
+    : null;
+}
 
 const ACCENTS = ["blue", "green", "coral", "violet"] as const;
 
@@ -114,20 +130,27 @@ function mapApiPairToLesson(
 }
 
 export function ScheduleDashboard(): React.JSX.Element {
+  const { user } = useUser();
   const today = useMemo(() => new Date(), []);
   const [selectedDay, setSelectedDay] = useState<string>(currentDayName(today));
-  const [parity, setParity] = useState<WeekParityFilter>("all");
-  const [subgroup, setSubgroup] = useState<Subgroup | "all">(1);
+  const [parity, setParity] = useState<WeekParityFilter>(
+    () => storedParity() ?? studyWeekParity(today),
+  );
+  const [subgroupChoice, setSubgroupChoice] = useState<Subgroup | "all" | null>(
+    null,
+  );
   const [view, setView] = useState<"day" | "week">("day");
   const [weekPairs, setWeekPairs] = useState<ApiSchedulePair[]>([]);
   const [homeworks, setHomeworks] = useState<ApiHomework[]>([]);
-  const [groupName, setGroupName] = useState<string>("");
-  const [canManage, setCanManage] = useState(false);
-  const [userRole, setUserRole] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const [hasGroup, setHasGroup] = useState(true);
-  const [groupId, setGroupId] = useState<string | undefined>(undefined);
   const [focusedId, setFocusedId] = useState<string | null>(null);
+
+  const groupId = user?.group_id ?? undefined;
+  const groupName = user?.group_name || weekPairs[0]?.group_name || "";
+  const canManage = user ? canManageHomework(user) : false;
+  const subgroup =
+    subgroupChoice ?? (user?.subgroup_number === 2 ? 2 : 1);
+  const userRole = user?.role ?? null;
   const [pairEditorState, setPairEditorState] = useState<{
     open: boolean;
     initialPair: ApiSchedulePair | null;
@@ -147,6 +170,7 @@ export function ScheduleDashboard(): React.JSX.Element {
       isPersonal?: boolean;
     } | null;
   }>({ open: false, mode: "form", initialData: null });
+  const [viewingLesson, setViewingLesson] = useState<Lesson | null>(null);
   type PendingDeletion = {
     id: string;
     type: "homework" | "pair";
@@ -160,17 +184,22 @@ export function ScheduleDashboard(): React.JSX.Element {
   const committedDeletionRef = useRef<string | null>(null);
   const deletionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const commitPendingDeletion = useCallback(async (pending: PendingDeletion): Promise<void> => {
-    if (committedDeletionRef.current === pending.id) {
-      return;
-    }
-    committedDeletionRef.current = pending.id;
-    try {
-      if (pending.type === "homework") {
-        await api.deleteHomework(pending.id);
-      } else {
-        await api.deleteSchedulePair(pending.id);
+  const commitPendingDeletion = useCallback(
+    async (pending: PendingDeletion, keepalive = false): Promise<void> => {
+      if (committedDeletionRef.current === pending.id) {
+        return;
       }
+      committedDeletionRef.current = pending.id;
+      try {
+        if (pending.type === "homework") {
+          await (keepalive
+            ? api.deleteHomework(pending.id, { keepalive: true })
+            : api.deleteHomework(pending.id));
+        } else {
+          await (keepalive
+            ? api.deleteSchedulePair(pending.id, { keepalive: true })
+            : api.deleteSchedulePair(pending.id));
+        }
     } catch (err) {
       committedDeletionRef.current = null;
       if (pending.type === "homework") {
@@ -224,7 +253,7 @@ export function ScheduleDashboard(): React.JSX.Element {
         return;
       }
       clearPendingDeletionTimer();
-      void commitPendingDeletion(pending);
+      void commitPendingDeletion(pending, true);
     };
   }, [clearPendingDeletionTimer, commitPendingDeletion]);
 
@@ -250,43 +279,21 @@ export function ScheduleDashboard(): React.JSX.Element {
   }
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
 
     async function loadData(): Promise<void> {
-      const user = await api.getMe();
-      if (cancelled) {
-        return;
-      }
-      if (!user) {
-        return;
-      }
-
-      const scope = { group_id: user.group_id || undefined };
-      setGroupId(user.group_id || undefined);
-      setCanManage(canManageHomework(user));
-      setUserRole(user?.role ?? null);
-      setSubgroup(user.subgroup_number === 2 ? 2 : 1);
-
-      if (!user.group_id) {
-        setHasGroup(false);
-        setLoaded(true);
-        return;
-      }
-      setHasGroup(true);
-
+      // The week and homework endpoints take the group from the access token,
+      // so this no longer waits for the profile: one round trip instead of two.
       const [weekPairs_, homeworkList] = await Promise.all([
-        api.getWeekSchedule(scope).catch(() => []),
-        api.getHomeworks({ group_id: scope.group_id }).catch(() => []),
+        api.getWeekSchedule({}, { signal: controller.signal }).catch(() => [] as ApiSchedulePair[]),
+        api.getHomeworks(undefined, { signal: controller.signal }).catch(() => [] as ApiHomework[]),
       ]);
-      if (cancelled) {
+      if (controller.signal.aborted) {
         return;
       }
 
       setWeekPairs(weekPairs_);
       setHomeworks(homeworkList);
-      // The group name comes from the user's profile: an empty week has no
-      // pairs to read it from, which used to show "Группа не выбрана".
-      setGroupName(user.group_name || weekPairs_[0]?.group_name || "");
       setLoaded(true);
 
       const requestedLesson = new URLSearchParams(window.location.search).get("lesson");
@@ -301,7 +308,7 @@ export function ScheduleDashboard(): React.JSX.Element {
 
     void loadData();
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, []);
 
@@ -331,21 +338,29 @@ export function ScheduleDashboard(): React.JSX.Element {
     [homeworks, subgroup],
   );
 
+  const lessonsByDay = useMemo(() => {
+    const grouped = new Map<string, Lesson[]>();
+    for (const pair of weekPairs) {
+      if (!pairMatchesParity(pair, parity)) {
+        continue;
+      }
+      const lesson = mapApiPairToLesson(pair, visibleHomeworks, today);
+      if (lesson.subgroup !== "all" && subgroup !== "all" && lesson.subgroup !== subgroup) {
+        continue;
+      }
+      const existing = grouped.get(pair.day_of_week);
+      if (existing) {
+        existing.push(lesson);
+      } else {
+        grouped.set(pair.day_of_week, [lesson]);
+      }
+    }
+    return grouped;
+  }, [weekPairs, parity, visibleHomeworks, subgroup, today]);
+
   const lessonsForDay = useCallback(
-    (dayName: string): Lesson[] =>
-      weekPairs
-        .filter(
-          (pair) =>
-            pair.day_of_week === dayName && pairMatchesParity(pair, parity),
-        )
-        .map((pair) => mapApiPairToLesson(pair, visibleHomeworks, today))
-        .filter(
-          (lesson) =>
-            lesson.subgroup === "all" ||
-            subgroup === "all" ||
-            lesson.subgroup === subgroup,
-        ),
-    [weekPairs, parity, visibleHomeworks, subgroup, today],
+    (dayName: string): Lesson[] => lessonsByDay.get(dayName) ?? [],
+    [lessonsByDay],
   );
 
   const dayLessons = useMemo(
@@ -372,14 +387,37 @@ export function ScheduleDashboard(): React.JSX.Element {
         label: shortDayName(date),
         dayNumber: date.getDate(),
         isToday: localIsoDate(date) === localIsoDate(today),
-        hasHomework: lessonsForDay(dayName).some((lesson) => Boolean(lesson.homework)),
       };
     });
-  }, [today, lessonsForDay]);
+  }, [today]);
 
   const selectedDate = weekdayDate(selectedDay, today);
 
-  function handleAddHomework(lesson: Lesson): void {
+  function handleParityChange(next: WeekParityFilter): void {
+    setParity(next);
+    window.localStorage.setItem(PARITY_STORAGE_KEY, next);
+  }
+
+  const handleViewHomework = useCallback((lesson: Lesson): void => {
+    setViewingLesson(lesson);
+  }, []);
+
+  function homeworkViewData(lesson: Lesson): HomeworkViewData {
+    const homework = lesson.homework;
+    return {
+      title: lesson.subject,
+      description: homework?.description ?? "",
+      meta: [
+        lesson.kind,
+        `${lesson.time}–${lesson.endTime}`,
+        lesson.location,
+        homework?.dueDate ? `Сдать до ${formatDeadline(homework.dueDate)}` : "",
+        lesson.subgroup === "all" ? "Вся группа" : `Подгруппа ${lesson.subgroup}`,
+      ].filter(Boolean),
+    };
+  }
+
+  const handleAddHomework = useCallback((lesson: Lesson): void => {
     setEditorState({
       open: true,
       mode: "form",
@@ -390,9 +428,9 @@ export function ScheduleDashboard(): React.JSX.Element {
         description: "",
       },
     });
-  }
+  }, []);
 
-  function handleEditHomework(lesson: Lesson): void {
+  const handleEditHomework = useCallback((lesson: Lesson): void => {
     if (!lesson.homework) {
       return;
     }
@@ -408,7 +446,7 @@ export function ScheduleDashboard(): React.JSX.Element {
         isPersonal: lesson.homework.isPersonal,
       },
     });
-  }
+  }, []);
 
   async function handleSave(draft: HomeworkDraft): Promise<void> {
     const lesson = draft.isPersonal
@@ -502,46 +540,52 @@ export function ScheduleDashboard(): React.JSX.Element {
     }
   }
 
-  async function handleDeletePair(pairId: string): Promise<void> {
-    const target = weekPairs.find((p) => p.id === pairId);
-    if (!target) return;
+  const handleDeletePair = useCallback(
+    async (pairId: string): Promise<void> => {
+      const target = weekPairs.find((p) => p.id === pairId);
+      if (!target) return;
 
-    if (pendingDeletionRef.current) {
-      clearPendingDeletionTimer();
-      await commitPendingDeletion(pendingDeletionRef.current);
-    }
+      if (pendingDeletionRef.current) {
+        clearPendingDeletionTimer();
+        await commitPendingDeletion(pendingDeletionRef.current);
+      }
 
-    setWeekPairs((prev) => prev.filter((p) => p.id !== pairId));
+      setWeekPairs((prev) => prev.filter((p) => p.id !== pairId));
 
-    schedulePendingDeletion({
-      id: pairId,
-      type: "pair",
-      item: target,
-      title: `Пара «${target.subject}» удалена`,
-    });
-  }
+      schedulePendingDeletion({
+        id: pairId,
+        type: "pair",
+        item: target,
+        title: `Пара «${target.subject}» удалена`,
+      });
+    },
+    [weekPairs, clearPendingDeletionTimer, commitPendingDeletion, schedulePendingDeletion],
+  );
 
-  function handleEditPair(lesson: Lesson): void {
-    const pair = weekPairs.find((p) => p.id === lesson.id) || null;
-    setPairEditorState({
-      open: true,
-      initialPair: pair,
-      initialDay: pair?.day_of_week || selectedDay,
-    });
-  }
-
-  async function handleDeletePairFromCard(lesson: Lesson): Promise<void> {
-    await handleDeletePair(lesson.id);
-  }
+  const handleEditPair = useCallback(
+    (lesson: Lesson): void => {
+      const pair = weekPairs.find((p) => p.id === lesson.id) || null;
+      setPairEditorState({
+        open: true,
+        initialPair: pair,
+        initialDay: pair?.day_of_week || selectedDay,
+      });
+    },
+    [weekPairs, selectedDay],
+  );
 
   async function handleImportComplete(): Promise<void> {
     if (!groupId) return;
-    const pairs = await api.getWeekSchedule({ group_id: groupId }).catch(() => []);
-    setWeekPairs(pairs);
-    setSavedMessage("Расписание успешно импортировано");
+    try {
+      const pairs = await api.getWeekSchedule({ group_id: groupId });
+      setWeekPairs(pairs);
+      setSavedMessage("Расписание успешно импортировано");
+    } catch {
+      setSavedMessage("Расписание импортировано, но не удалось обновить список");
+    }
   }
 
-  if (loaded && !hasGroup) {
+  if (loaded && user && !user.group_id) {
     return (
       <div className="page-wrap">
         <OnboardingCard />
@@ -653,21 +697,21 @@ export function ScheduleDashboard(): React.JSX.Element {
           <button
             className={parity === "all" ? "is-active" : ""}
             type="button"
-            onClick={() => setParity("all")}
+            onClick={() => handleParityChange("all")}
           >
             Все
           </button>
           <button
             className={parity === "numerator" ? "is-active" : ""}
             type="button"
-            onClick={() => setParity("numerator")}
+            onClick={() => handleParityChange("numerator")}
           >
             Числитель
           </button>
           <button
             className={parity === "denominator" ? "is-active" : ""}
             type="button"
-            onClick={() => setParity("denominator")}
+            onClick={() => handleParityChange("denominator")}
           >
             Знаменатель
           </button>
@@ -677,21 +721,21 @@ export function ScheduleDashboard(): React.JSX.Element {
           <button
             className={subgroup === "all" ? "is-active" : ""}
             type="button"
-            onClick={() => setSubgroup("all")}
+            onClick={() => setSubgroupChoice("all")}
           >
             Все
           </button>
           <button
             className={subgroup === 1 ? "is-active" : ""}
             type="button"
-            onClick={() => setSubgroup(1)}
+            onClick={() => setSubgroupChoice(1)}
           >
             Подгруппа 1
           </button>
           <button
             className={subgroup === 2 ? "is-active" : ""}
             type="button"
-            onClick={() => setSubgroup(2)}
+            onClick={() => setSubgroupChoice(2)}
           >
             Подгруппа 2
           </button>
@@ -713,7 +757,6 @@ export function ScheduleDashboard(): React.JSX.Element {
           >
             <span>{day.label}</span>
             <strong>{day.dayNumber}</strong>
-            {day.hasHomework ? <i aria-label="Есть домашнее задание" /> : null}
           </button>
         ))}
       </div>
@@ -731,7 +774,7 @@ export function ScheduleDashboard(): React.JSX.Element {
             </div>
 
             {!loaded ? (
-              <p className="kanban-empty">Загружаем расписание…</p>
+              <ScheduleSkeleton />
             ) : dayLessons.length === 0 ? (
               <div className="kanban-empty" style={{ textAlign: "center", padding: "32px 16px" }}>
                 <p>На этот день пар нет</p>
@@ -762,8 +805,8 @@ export function ScheduleDashboard(): React.JSX.Element {
                     canManage={canManage}
                     onAddHomework={handleAddHomework}
                     onEditHomework={handleEditHomework}
+                    onViewHomework={handleViewHomework}
                     onEditPair={canManage ? handleEditPair : undefined}
-                    onDeletePair={canManage ? handleDeletePairFromCard : undefined}
                   />
                 ))}
                 {canManage ? (
@@ -823,9 +866,9 @@ export function ScheduleDashboard(): React.JSX.Element {
               ))
             )}
 
-            <a className="text-link" href="/homework">
+            <Link className="text-link" href="/homework">
               Все задания <ChevronRight size={15} strokeWidth={2} />
-            </a>
+            </Link>
           </aside>
         </section>
       ) : (
@@ -863,15 +906,6 @@ export function ScheduleDashboard(): React.JSX.Element {
                           >
                             <Pencil size={14} />
                           </button>
-                          <button
-                            type="button"
-                            className="icon-button"
-                            onClick={() => void handleDeletePairFromCard(lesson)}
-                            aria-label={`Удалить пару ${lesson.subject}`}
-                            title="Удалить пару"
-                          >
-                            <Trash2 size={14} />
-                          </button>
                         </div>
                       ) : null}
                     </article>
@@ -885,10 +919,21 @@ export function ScheduleDashboard(): React.JSX.Element {
 
       {pendingDeletion ? (
         <div
+          key={pendingDeletion.id}
           className="toast toast-undo"
           role="status"
           aria-live="polite"
         >
+          <svg
+            className="toast-undo-ring"
+            viewBox="0 0 20 20"
+            width="20"
+            height="20"
+            aria-hidden="true"
+          >
+            <circle className="toast-undo-ring-track" cx="10" cy="10" r="7.5" />
+            <circle className="toast-undo-ring-fill" cx="10" cy="10" r="7.5" />
+          </svg>
           <span>{pendingDeletion.title}</span>
           <button
             type="button"
@@ -919,6 +964,12 @@ export function ScheduleDashboard(): React.JSX.Element {
         <div className="toast" role="status">
           {savedMessage}
         </div>
+      ) : null}
+      {viewingLesson?.homework ? (
+        <HomeworkView
+          data={homeworkViewData(viewingLesson)}
+          onClose={() => setViewingLesson(null)}
+        />
       ) : null}
       <HomeworkEditor
         open={editorState.open}

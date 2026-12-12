@@ -23,6 +23,25 @@ type LoginState = "idle" | "authenticating" | "confirmed" | "error";
 
 const BOT_USERNAME = process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME || "";
 
+/** Where to go after a successful login: invite > requested page > schedule. */
+export function resolveLoginDestination(
+  inviteToken: string | null,
+  nextPath: string | null,
+): string {
+  if (inviteToken) {
+    return `/invite/${encodeURIComponent(inviteToken)}`;
+  }
+  if (
+    nextPath &&
+    nextPath.startsWith("/") &&
+    !nextPath.startsWith("//") &&
+    !nextPath.startsWith("/\\")
+  ) {
+    return nextPath;
+  }
+  return "/";
+}
+
 function LoginForm(): React.JSX.Element {
   const searchParams = useSearchParams();
   const inviteToken =
@@ -33,9 +52,10 @@ function LoginForm(): React.JSX.Element {
         new URLSearchParams(window.location.search).get("token")
       : null);
   // An invite is confirmed on its own page after login, never applied silently.
-  const destination = inviteToken
-    ? `/invite/${encodeURIComponent(inviteToken)}`
-    : "/";
+  const destination = resolveLoginDestination(
+    inviteToken,
+    searchParams?.get("next") ?? null,
+  );
 
   const [state, setState] = useState<LoginState>("idle");
   const [userName, setUserName] = useState<string | null>(null);

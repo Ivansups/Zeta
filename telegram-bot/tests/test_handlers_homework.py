@@ -163,7 +163,7 @@ async def test_homework_text_handler_rejects_student(
 
     backend.parse_homework_draft.assert_not_awaited()
     text = message.answer.call_args.args[0]
-    assert "староста" in text or "помощник" in text
+    assert "староста" in text or "зам старосты" in text
     assert state.state is None
 
 

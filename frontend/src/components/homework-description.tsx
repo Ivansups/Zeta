@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, memo, type ReactNode } from "react";
 
 const INLINE_PATTERN = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g;
 
@@ -26,7 +26,7 @@ function renderInline(text: string): ReactNode[] {
  * bold, italics, inline code, bullet lists and line breaks.
  * Raw HTML is never rendered, only React-escaped text.
  */
-export function HomeworkDescription({
+export const HomeworkDescription = memo(function HomeworkDescription({
   text,
 }: {
   text: string;
@@ -63,4 +63,4 @@ export function HomeworkDescription({
   flushList();
 
   return <div className="homework-description">{blocks}</div>;
-}
+});

@@ -11,10 +11,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TouchEvent } from "react";
 
 import { api, type ApiHomework, type ApiSchedulePair } from "@/lib/api";
+import { formatDeadline } from "@/lib/dates";
 import { getTelegramWebApp } from "@/lib/telegram-web-app";
 import { WEEK_DAYS, addDays, formatDayCaption, shortDayName } from "@/lib/week";
 import type { Lesson, Subgroup } from "@/lib/types";
 
+import { HomeworkView, type HomeworkViewData } from "./homework-view";
 import { LessonCard } from "./lesson-card";
 
 type MiniAppStatus = "authenticating" | "ready" | "error";
@@ -90,7 +92,6 @@ function buildMiniAppDays(reference: Date) {
       dayName,
       date: date.getDate(),
       label: `${dayName}, ${formatDayCaption(date)}`,
-      hasHomework: false,
       active: isoDate(reference) === isoDate(date),
     };
   });
@@ -161,6 +162,7 @@ export function TelegramMiniApp(): React.JSX.Element {
   const [realLessons, setRealLessons] = useState<Lesson[]>([]);
   const [unboundHomeworks, setUnboundHomeworks] = useState<ApiHomework[]>([]);
   const [loadError, setLoadError] = useState("");
+  const [viewingLesson, setViewingLesson] = useState<Lesson | null>(null);
   const touchStartX = useRef<number | null>(null);
 
   const loadLessons = useCallback(
@@ -255,8 +257,12 @@ export function TelegramMiniApp(): React.JSX.Element {
 
         if (inviteFailedMessage) {
           setInviteNotice(`Приглашение не применено: ${inviteFailedMessage}`);
+          await loadLessons(data.user?.group_id, data.user?.subgroup_number);
         } else if (inviteToken) {
-          const me = await api.getMe().catch(() => null);
+          const [me] = await Promise.all([
+            api.getMe().catch(() => null),
+            loadLessons(data.user?.group_id, data.user?.subgroup_number),
+          ]);
           if (!isMountedRef.current) return;
           const groupName = me?.group_name;
           const subgroup = me?.subgroup_number ?? data.user?.subgroup_number;
@@ -265,9 +271,9 @@ export function TelegramMiniApp(): React.JSX.Element {
               subgroup ? `, подгруппа ${subgroup}` : ""
             }.`,
           );
+        } else {
+          await loadLessons(data.user?.group_id, data.user?.subgroup_number);
         }
-
-        await loadLessons(data.user?.group_id, data.user?.subgroup_number);
       } catch (error: unknown) {
         if (!isMountedRef.current) return;
         setErrorMessage(
@@ -342,6 +348,21 @@ export function TelegramMiniApp(): React.JSX.Element {
     () => realLessons.filter((lesson) => lesson.dayLabel === selectedDay.dayName),
     [realLessons, selectedDay.dayName],
   );
+
+  function homeworkViewData(lesson: Lesson): HomeworkViewData {
+    const homework = lesson.homework;
+    return {
+      title: lesson.subject,
+      description: homework?.description ?? "",
+      meta: [
+        lesson.kind,
+        `${lesson.time}–${lesson.endTime}`,
+        lesson.location,
+        homework?.dueDate ? `Сдать до ${formatDeadline(homework.dueDate)}` : "",
+        lesson.subgroup === "all" ? "Вся группа" : `Подгруппа ${lesson.subgroup}`,
+      ].filter(Boolean),
+    };
+  }
 
   function moveDay(delta: number): void {
     setDayIndex((current) =>
@@ -466,7 +487,6 @@ export function TelegramMiniApp(): React.JSX.Element {
             >
               <span>{day.weekday}</span>
               <strong>{day.date}</strong>
-              {day.hasHomework ? <i aria-hidden="true" /> : null}
             </button>
           ))}
         </div>
@@ -517,7 +537,11 @@ export function TelegramMiniApp(): React.JSX.Element {
           <div className="cards-stack">
             {dayLessons.length ? (
               dayLessons.map((lesson) => (
-                <LessonCard key={lesson.id} lesson={lesson} />
+                <LessonCard
+                  key={lesson.id}
+                  lesson={lesson}
+                  onViewHomework={setViewingLesson}
+                />
               ))
             ) : (
               <div className="tg-empty-state">
@@ -531,33 +555,42 @@ export function TelegramMiniApp(): React.JSX.Element {
               <h2>Без привязки к паре</h2>
               {unboundHomeworks.map((homework) => (
                 <article key={homework.id} className="lesson-card">
-                  <h3>{homework.title}</h3>
-                  <div className="homework-badge-row">
-                    {homework.is_personal ? (
-                      <span className="homework-badge homework-badge-personal">Личное</span>
-                    ) : null}
-                    {homework.status === "pending_approval" ? (
-                      <span className="homework-badge homework-badge-pending">На модерации</span>
-                    ) : null}
-                    {homework.status === "rejected" ? (
-                      <span className="homework-badge homework-badge-rejected">Отклонено</span>
-                    ) : null}
-                    {homework.status === "recalled" ? (
-                      <span className="homework-badge homework-badge-recalled">Отозвано</span>
+                  <div className="lesson-main" style={{ gridColumn: "1 / -1" }}>
+                    <h3>{homework.title}</h3>
+                    <div className="homework-badge-row">
+                      {homework.is_personal ? (
+                        <span className="homework-badge homework-badge-personal">Личное</span>
+                      ) : null}
+                      {homework.status === "pending_approval" ? (
+                        <span className="homework-badge homework-badge-pending">На модерации</span>
+                      ) : null}
+                      {homework.status === "rejected" ? (
+                        <span className="homework-badge homework-badge-rejected">Отклонено</span>
+                      ) : null}
+                      {homework.status === "recalled" ? (
+                        <span className="homework-badge homework-badge-recalled">Отозвано</span>
+                      ) : null}
+                    </div>
+                    <p>{homework.description}</p>
+                    {homework.status === "rejected" && homework.moderation_comment ? (
+                      <p className="homework-rejection-note">
+                        Причина: {homework.moderation_comment}
+                      </p>
                     ) : null}
                   </div>
-                  <p>{homework.description}</p>
-                  {homework.status === "rejected" && homework.moderation_comment ? (
-                    <p className="homework-rejection-note">
-                      Причина: {homework.moderation_comment}
-                    </p>
-                  ) : null}
                 </article>
               ))}
             </section>
           ) : null}
         </section>
       </main>
+
+      {viewingLesson?.homework ? (
+        <HomeworkView
+          data={homeworkViewData(viewingLesson)}
+          onClose={() => setViewingLesson(null)}
+        />
+      ) : null}
     </div>
   );
 }

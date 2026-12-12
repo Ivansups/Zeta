@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -46,12 +47,14 @@ export function ToastProvider({
     };
   }, []);
 
+  const value = useMemo(() => ({ showToast }), [showToast]);
+
   if (existing) {
     return <>{children}</>;
   }
 
   return (
-    <ToastContext.Provider value={{ showToast }}>
+    <ToastContext.Provider value={value}>
       {children}
       {toast ? (
         <div className="toast" role="status" aria-live="polite">

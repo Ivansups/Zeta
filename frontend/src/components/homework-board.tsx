@@ -18,7 +18,9 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
 import { HomeworkDescription } from "@/components/homework-description";
+import { HomeworkSkeleton } from "@/components/ui/skeleton";
 import { HomeworkEditor } from "@/components/homework-editor";
+import { HomeworkView, type HomeworkViewData } from "@/components/homework-view";
 import {
   api,
   type ApiHomework,
@@ -40,6 +42,7 @@ import { addDays, currentDayName, formatDayCaption } from "@/lib/week";
 
 import { HomeworkModerationModal } from "./homework-moderation-modal";
 import { OnboardingCard } from "./onboarding-card";
+import { useUser } from "./user-provider";
 
 function homeworksLabel(count: number): string {
   const mod10 = count % 10;
@@ -128,6 +131,7 @@ type HomeworkCardProps = {
   onRecall?: (homeworkId: string) => Promise<void> | void;
   onModerate?: (homework: ApiHomework) => void;
   onEdit?: (homework: ApiHomework) => void;
+  onOpen?: (card: BoardCard) => void;
   onUpdateParticipant?: (
     homeworkId: string,
     userId: string,
@@ -144,11 +148,15 @@ function HomeworkCard({
   onRecall,
   onModerate,
   onEdit,
+  onOpen,
   onUpdateParticipant,
 }: HomeworkCardProps): React.JSX.Element {
   const { homework, pair, accent } = card;
   const kind = lessonKindOf(pair);
   const location = lessonLocationOf(pair);
+  // The pair is the source of truth for the subject: homework keeps a copy
+  // from creation time and goes stale after the pair is renamed.
+  const title = pair?.subject ?? homework.subject ?? homework.title;
 
   const isAuthor = Boolean(
     currentUserId && homework.created_by_id === currentUserId,
@@ -211,7 +219,7 @@ function HomeworkCard({
           </button>
         ) : null}
         <h3 className={homework.is_completed ? "is-completed" : undefined}>
-          {homework.subject ?? homework.title}
+          {title}
         </h3>
       </div>
 
@@ -286,6 +294,16 @@ function HomeworkCard({
               ? `Подгруппа ${homework.subgroup}`
               : "Вся группа"}
           </span>
+          {onOpen ? (
+            <button
+              type="button"
+              className="homework-open-btn"
+              onClick={() => onOpen(card)}
+              aria-label={`Открыть задание ${title}`}
+            >
+              Открыть
+            </button>
+          ) : null}
           {pair ? (
             <Link className="homework-link" href={`/?lesson=${pair.id}`}>
               К паре <ChevronRight size={14} strokeWidth={2} />
@@ -342,18 +360,36 @@ function HomeworkCard({
   );
 }
 
+function cardViewData(card: BoardCard): HomeworkViewData {
+  const { homework, pair } = card;
+  return {
+    title: pair?.subject ?? homework.subject ?? homework.title,
+    description: homework.description,
+    meta: [
+      lessonKindOf(pair) ?? "Задание",
+      pair ? `${pair.start_time.slice(0, 5)}–${pair.end_time.slice(0, 5)}` : "",
+      lessonLocationOf(pair) ?? "",
+      homework.deadline
+        ? `Сдать до ${formatDeadline(homework.deadline)}`
+        : "Без дедлайна",
+      homework.subgroup ? `Подгруппа ${homework.subgroup}` : "Вся группа",
+    ].filter(Boolean),
+  };
+}
+
 /** Kanban and calendar board for group and personal homework tasks. */
 export function HomeworkBoard(): React.JSX.Element {
+  const { user } = useUser();
   const [viewMode, setViewMode] = useState<HomeworkViewMode>("timeline");
-  const [subgroup, setSubgroup] = useState<Subgroup | "all">(1);
+  const [subgroupChoice, setSubgroupChoice] = useState<Subgroup | "all" | null>(
+    null,
+  );
   const [weekOffset, setWeekOffset] = useState<number>(0);
   const [homeworks, setHomeworks] = useState<ApiHomework[] | null>(null);
   const [pairs, setPairs] = useState<ApiSchedulePair[]>([]);
-  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
-  const [userRole, setUserRole] = useState<string | null>(null);
-  const [canManage, setCanManage] = useState<boolean>(false);
   const [moderatingHomework, setModeratingHomework] =
     useState<ApiHomework | null>(null);
+  const [viewingCard, setViewingCard] = useState<BoardCard | null>(null);
   const [editorState, setEditorState] = useState<{
     open: boolean;
     forcePersonal: boolean;
@@ -371,7 +407,13 @@ export function HomeworkBoard(): React.JSX.Element {
   const [backlogOpen, setBacklogOpen] = useState(true);
   const [actionError, setActionError] = useState("");
   const [loaded, setLoaded] = useState(false);
-  const [needsOnboarding, setNeedsOnboarding] = useState(false);
+
+  const currentUserId = user?.id ?? null;
+  const userRole = user?.role ?? null;
+  const canManage = user ? canManageHomework(user) : false;
+  const subgroup =
+    subgroupChoice ?? (user?.subgroup_number === 2 ? 2 : 1);
+  const needsOnboarding = Boolean(user && !user.group_id);
 
   const today = useMemo(() => new Date(), []);
   const timelineColumns = useMemo(() => buildHomeworkColumns(today), [today]);
@@ -395,38 +437,24 @@ export function HomeworkBoard(): React.JSX.Element {
   );
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
     async function load(): Promise<void> {
-      const me = await api.getMe();
-      if (cancelled) {
-        return;
-      }
-      if (me) {
-        setCurrentUserId(me.id);
-        setUserRole(me.role);
-        setCanManage(canManageHomework(me));
-        setSubgroup(me.subgroup_number === 2 ? 2 : 1);
-      }
-      if (me && !me.group_id) {
-        setNeedsOnboarding(true);
-        setLoaded(true);
-        return;
-      }
+      // The homework and schedule endpoints take the group from the token, so
+      // both requests start immediately, in parallel with the shared profile.
       const [list, weekPairs] = await Promise.all([
-        api.getHomeworks().catch(() => [] as ApiHomework[]),
-        api
-          .getWeekSchedule(me?.group_id ? { group_id: me.group_id } : {})
-          .catch(() => [] as ApiSchedulePair[]),
+        api.getHomeworks(undefined, { signal: controller.signal }).catch(() => [] as ApiHomework[]),
+        api.getWeekSchedule({}, { signal: controller.signal }).catch(() => [] as ApiSchedulePair[]),
       ]);
-      if (!cancelled) {
-        setHomeworks(list);
-        setPairs(weekPairs);
-        setLoaded(true);
+      if (controller.signal.aborted) {
+        return;
       }
+      setHomeworks(list);
+      setPairs(weekPairs);
+      setLoaded(true);
     }
     void load();
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, []);
 
@@ -708,21 +736,21 @@ export function HomeworkBoard(): React.JSX.Element {
             <button
               className={subgroup === "all" ? "is-active" : ""}
               type="button"
-              onClick={() => setSubgroup("all")}
+              onClick={() => setSubgroupChoice("all")}
             >
               Все
             </button>
             <button
               className={subgroup === 1 ? "is-active" : ""}
               type="button"
-              onClick={() => setSubgroup(1)}
+              onClick={() => setSubgroupChoice(1)}
             >
               Подгруппа 1
             </button>
             <button
               className={subgroup === 2 ? "is-active" : ""}
               type="button"
-              onClick={() => setSubgroup(2)}
+              onClick={() => setSubgroupChoice(2)}
             >
               Подгруппа 2
             </button>
@@ -805,7 +833,9 @@ export function HomeworkBoard(): React.JSX.Element {
       ) : null}
 
       <div className="homework-board-summary">
-        {viewMode === "timeline" ? (
+        {!loaded ? (
+        <HomeworkSkeleton />
+      ) : viewMode === "timeline" ? (
           <>
             <span>{homeworksLabel(cards.length)}</span>
             <span className="summary-dot" aria-hidden="true" />
@@ -820,7 +850,9 @@ export function HomeworkBoard(): React.JSX.Element {
         )}
       </div>
 
-      {viewMode === "timeline" ? (
+      {!loaded ? (
+        <HomeworkSkeleton />
+      ) : viewMode === "timeline" ? (
         <div
           className="kanban-grid"
           style={
@@ -860,6 +892,7 @@ export function HomeworkBoard(): React.JSX.Element {
                         onRecall={handleRecall}
                         onModerate={setModeratingHomework}
                         onEdit={openEditModal}
+                        onOpen={setViewingCard}
                         onUpdateParticipant={handleUpdateParticipant}
                       />
                     ))
@@ -916,6 +949,7 @@ export function HomeworkBoard(): React.JSX.Element {
                         onRecall={handleRecall}
                         onModerate={setModeratingHomework}
                         onEdit={openEditModal}
+                        onOpen={setViewingCard}
                         onUpdateParticipant={handleUpdateParticipant}
                       />
                     ))
@@ -961,6 +995,7 @@ export function HomeworkBoard(): React.JSX.Element {
                   onRecall={handleRecall}
                   onModerate={setModeratingHomework}
                   onEdit={openEditModal}
+                  onOpen={setViewingCard}
                   onUpdateParticipant={handleUpdateParticipant}
                 />
               ))
@@ -975,6 +1010,13 @@ export function HomeworkBoard(): React.JSX.Element {
         <div className="toast" role="alert">
           {actionError}
         </div>
+      ) : null}
+
+      {viewingCard ? (
+        <HomeworkView
+          data={cardViewData(viewingCard)}
+          onClose={() => setViewingCard(null)}
+        />
       ) : null}
 
       <HomeworkEditor

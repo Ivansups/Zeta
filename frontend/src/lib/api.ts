@@ -245,13 +245,18 @@ let refreshInFlight: Promise<boolean> | null = null;
 function refreshSession(): Promise<boolean> {
   refreshInFlight ??= hasSessionMarker()
     ? fetch("/api/auth/refresh", { method: "POST" })
-        .then((response) => response.ok)
+        .then((response) => {
+          if (response.ok) {
+            refreshInFlight = null;
+          }
+          return response.ok;
+        })
         .catch(() => false)
     : Promise.resolve(false);
   return refreshInFlight;
 }
 
-function redirectToLogin(): void {
+export function redirectToLogin(): void {
   if (
     typeof window !== "undefined" &&
     !window.location.pathname.startsWith("/login")
@@ -259,7 +264,7 @@ function redirectToLogin(): void {
     const returnTo = window.location.pathname + window.location.search;
     const target =
       returnTo && returnTo !== "/"
-        ? `/login?return_to=${encodeURIComponent(returnTo)}`
+        ? `/login?next=${encodeURIComponent(returnTo)}`
         : "/login";
     // Full reload after the session is gone: it drops stale client caches.
     window.location.href = target;
@@ -337,21 +342,30 @@ function scheduleImportQuery(scope: ApiScheduleImportScope): string {
   return `?${query.toString()}`;
 }
 
-export const api = {
-  async getMe(): Promise<ApiUser | null> {
-    try {
-      const res = await request(
-        "/api/auth/me",
-        { method: "GET" },
-        { skipAuthRedirect: true },
-      );
-      if (res.status === 401) {
-        return null;
-      }
-      return await handleResponse<ApiUser>(res);
-    } catch {
+async function fetchMe(): Promise<ApiUser | null> {
+  try {
+    const res = await request(
+      "/api/auth/me",
+      { method: "GET" },
+      { skipAuthRedirect: true },
+    );
+    if (res.status === 401) {
       return null;
     }
+    return await handleResponse<ApiUser>(res);
+  } catch {
+    return null;
+  }
+}
+
+let meInFlight: Promise<ApiUser | null> | null = null;
+
+export const api = {
+  async getMe(): Promise<ApiUser | null> {
+    meInFlight ??= fetchMe().finally(() => {
+      meInFlight = null;
+    });
+    return meInFlight;
   },
 
   async createGroup(data: { name: string; faculty?: string; university?: string }): Promise<ApiGroup> {
@@ -384,19 +398,25 @@ export const api = {
     return handleResponse<ApiSchedulePair[]>(res);
   },
 
-  async getWeekSchedule(params: {
-    group_name?: string;
-    group_id?: string;
-    subgroup?: number;
-    parity?: string;
-  }): Promise<ApiSchedulePair[]> {
+  async getWeekSchedule(
+    params: {
+      group_name?: string;
+      group_id?: string;
+      subgroup?: number;
+      parity?: string;
+    } = {},
+    options?: { signal?: AbortSignal },
+  ): Promise<ApiSchedulePair[]> {
     const query = new URLSearchParams();
     if (params.group_name) query.set("group_name", params.group_name);
     if (params.group_id) query.set("group_id", params.group_id);
     if (params.subgroup) query.set("subgroup", String(params.subgroup));
     if (params.parity) query.set("parity", params.parity);
 
-    const res = await request(`/api/schedule/week?${query.toString()}`, { method: "GET" });
+    const res = await request(`/api/schedule/week?${query.toString()}`, {
+      method: "GET",
+      signal: options?.signal,
+    });
     return handleResponse<ApiSchedulePair[]>(res);
   },
 
@@ -413,8 +433,14 @@ export const api = {
     return handleResponse<ApiSchedulePair>(res);
   },
 
-  async deleteSchedulePair(pairId: string): Promise<void> {
-    const res = await request(`/api/schedule/pairs/${pairId}`, { method: "DELETE" });
+  async deleteSchedulePair(
+    pairId: string,
+    options?: { keepalive?: boolean },
+  ): Promise<void> {
+    const res = await request(`/api/schedule/pairs/${pairId}`, {
+      method: "DELETE",
+      keepalive: options?.keepalive,
+    });
     if (!res.ok) {
       throw new Error(`Failed to delete schedule pair: ${res.status}`);
     }
@@ -456,12 +482,15 @@ export const api = {
     return handleResponse<{ groups_processed: number; pairs_saved: number }>(res);
   },
 
-  async getHomeworks(params?: {
-    group_id?: string;
-    subgroup?: number;
-    date_from?: string;
-    date_to?: string;
-  }): Promise<ApiHomework[]> {
+  async getHomeworks(
+    params?: {
+      group_id?: string;
+      subgroup?: number;
+      date_from?: string;
+      date_to?: string;
+    },
+    options?: { signal?: AbortSignal },
+  ): Promise<ApiHomework[]> {
     const query = new URLSearchParams();
     if (params?.group_id) query.set("group_id", params.group_id);
     if (params?.subgroup) query.set("subgroup", String(params.subgroup));
@@ -469,7 +498,10 @@ export const api = {
     if (params?.date_to) query.set("date_to", params.date_to);
 
     const qs = query.toString();
-    const res = await request(`/api/homework${qs ? `?${qs}` : ""}`, { method: "GET" });
+    const res = await request(`/api/homework${qs ? `?${qs}` : ""}`, {
+      method: "GET",
+      signal: options?.signal,
+    });
     return handleResponse<ApiHomework[]>(res);
   },
 
@@ -489,8 +521,14 @@ export const api = {
     return handleResponse<ApiHomework>(res);
   },
 
-  async deleteHomework(homeworkId: string): Promise<void> {
-    const res = await request(`/api/homework/${homeworkId}`, { method: "DELETE" });
+  async deleteHomework(
+    homeworkId: string,
+    options?: { keepalive?: boolean },
+  ): Promise<void> {
+    const res = await request(`/api/homework/${homeworkId}`, {
+      method: "DELETE",
+      keepalive: options?.keepalive,
+    });
     if (!res.ok) {
       throw new Error(`Failed to delete homework: ${res.status}`);
     }
@@ -566,8 +604,11 @@ export const api = {
     return handleResponse<ApiInvite>(res);
   },
 
-  async listInvites(): Promise<ApiInvite[]> {
-    const res = await request("/api/auth/invites", { method: "GET" });
+  async listInvites(options?: { signal?: AbortSignal }): Promise<ApiInvite[]> {
+    const res = await request("/api/auth/invites", {
+      method: "GET",
+      signal: options?.signal,
+    });
     return handleResponse<ApiInvite[]>(res);
   },
 
@@ -600,16 +641,22 @@ export const api = {
     return handleResponse<ApiUser>(res);
   },
 
-  async previewInvite(inviteToken: string): Promise<ApiInvitePreview> {
+  async previewInvite(
+    inviteToken: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<ApiInvitePreview> {
     const res = await request(
       "/api/auth/invites/preview",
-      jsonInit("POST", { token: inviteToken }),
+      { ...jsonInit("POST", { token: inviteToken }), signal: options?.signal },
     );
     return handleResponse<ApiInvitePreview>(res);
   },
 
-  async listUsers(): Promise<ApiUser[]> {
-    const res = await request("/api/auth/users", { method: "GET" });
+  async listUsers(options?: { signal?: AbortSignal }): Promise<ApiUser[]> {
+    const res = await request("/api/auth/users", {
+      method: "GET",
+      signal: options?.signal,
+    });
     return handleResponse<ApiUser[]>(res);
   },
 
@@ -624,8 +671,13 @@ export const api = {
     return handleResponse<ApiUser>(res);
   },
 
-  async listAdminGroups(): Promise<ApiGroupAdminSummary[]> {
-    const res = await request("/api/auth/admin/groups", { method: "GET" });
+  async listAdminGroups(options?: {
+    signal?: AbortSignal;
+  }): Promise<ApiGroupAdminSummary[]> {
+    const res = await request("/api/auth/admin/groups", {
+      method: "GET",
+      signal: options?.signal,
+    });
     return handleResponse<ApiGroupAdminSummary[]>(res);
   },
 
@@ -662,8 +714,11 @@ export const api = {
     }
   },
 
-  async listMyHelperGroups(): Promise<ApiGroup[]> {
-    const res = await request("/api/auth/users/me/helper-groups", { method: "GET" });
+  async listMyHelperGroups(options?: { signal?: AbortSignal }): Promise<ApiGroup[]> {
+    const res = await request("/api/auth/users/me/helper-groups", {
+      method: "GET",
+      signal: options?.signal,
+    });
     return handleResponse<ApiGroup[]>(res);
   },
 

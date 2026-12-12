@@ -19,7 +19,7 @@ type Status = "loading" | "confirm" | "joining" | "success" | "error";
 const ROLE_LABELS: Record<string, string> = {
   admin: "Администратор",
   elder: "Староста",
-  helper: "Помощник",
+  helper: "Зам старосты",
   curator: "Куратор",
   student: "Студент",
 };

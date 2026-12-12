@@ -41,6 +41,6 @@ export type Student = {
   name: string;
   initials: string;
   subgroup: Subgroup;
-  role: "Староста" | "Помощник" | "Студент";
+  role: "Староста" | "Зам старосты" | "Студент";
   color: "blue" | "green" | "coral" | "violet";
 };

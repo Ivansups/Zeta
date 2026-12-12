@@ -2,15 +2,17 @@
 
 import { ShieldCheck, Users } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { Modal } from "@/components/ui/modal";
+import { GroupSettingsSkeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
-import { api, type ApiUser } from "@/lib/api";
+import { useUser } from "@/components/user-provider";
+import { api } from "@/lib/api";
 
 const ROLE_LABELS: Record<string, string> = {
   elder: "Староста",
-  helper: "Помощник",
+  helper: "Зам старосты",
   curator: "Куратор",
   student: "Студент",
   admin: "Администратор",
@@ -18,29 +20,14 @@ const ROLE_LABELS: Record<string, string> = {
 
 export function GroupSettings(): React.JSX.Element | null {
   const { showToast } = useToast();
-  const [user, setUser] = useState<ApiUser | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { user, setUser } = useUser();
+  const loading = user === undefined;
   const [showConfirm, setShowConfirm] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [requireModeration, setRequireModeration] = useState<boolean>(true);
   const [updatingModeration, setUpdatingModeration] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
-    void api.getMe().then((remote) => {
-      if (!cancelled) {
-        setUser(remote);
-        if (remote?.group_require_homework_moderation !== undefined) {
-          setRequireModeration(remote.group_require_homework_moderation);
-        }
-        setLoading(false);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const requireModeration = user?.group_require_homework_moderation ?? true;
 
   async function handleToggleModeration(): Promise<void> {
     if (!user?.group_id || updatingModeration) return;
@@ -50,7 +37,7 @@ export function GroupSettings(): React.JSX.Element | null {
       await api.updateGroupSettings(user.group_id, {
         require_homework_moderation: nextVal,
       });
-      setRequireModeration(nextVal);
+      setUser({ ...user, group_require_homework_moderation: nextVal });
       showToast(
         nextVal
           ? "Модерация заданий от студентов включена"
@@ -73,9 +60,6 @@ export function GroupSettings(): React.JSX.Element | null {
       setUser(updated);
       setShowConfirm(false);
       showToast("Вы успешно покинули группу");
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(new CustomEvent("user-updated"));
-      }
     } catch (err) {
       const message = err instanceof Error ? err.message : "Не удалось покинуть группу";
       setError(message);
@@ -86,7 +70,7 @@ export function GroupSettings(): React.JSX.Element | null {
   }
 
   if (loading) {
-    return null;
+    return <GroupSettingsSkeleton />;
   }
 
   const roleText = user?.role ? ROLE_LABELS[user.role] ?? user.role : "";

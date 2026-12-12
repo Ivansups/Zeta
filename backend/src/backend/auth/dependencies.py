@@ -85,12 +85,14 @@ def get_auth_service(
     )
 
 
-async def get_current_user(
-    session: Annotated[AsyncSession, Depends(get_session)],
-    settings: Annotated[Settings, Depends(get_settings)],
-    authorization: Annotated[str | None, Header()] = None,
-    access_token_cookie: Annotated[str | None, Cookie(alias="access_token")] = None,
+async def _resolve_user(
+    *,
+    session: AsyncSession,
+    settings: Settings,
+    authorization: str | None,
+    access_token_cookie: str | None,
 ) -> User:
+    """Resolve the caller from an access token, raising 401 on any failure."""
     token: str | None = None
     if authorization and authorization.startswith("Bearer "):
         token = authorization.removeprefix("Bearer ").strip()
@@ -151,6 +153,42 @@ async def get_current_user(
         )
 
     return user
+
+
+async def get_current_user(
+    session: Annotated[AsyncSession, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    authorization: Annotated[str | None, Header()] = None,
+    access_token_cookie: Annotated[str | None, Cookie(alias="access_token")] = None,
+) -> User:
+    return await _resolve_user(
+        session=session,
+        settings=settings,
+        authorization=authorization,
+        access_token_cookie=access_token_cookie,
+    )
+
+
+async def get_optional_user(
+    session: Annotated[AsyncSession, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    authorization: Annotated[str | None, Header()] = None,
+    access_token_cookie: Annotated[str | None, Cookie(alias="access_token")] = None,
+) -> User | None:
+    """Return the caller when a token is valid, or None when none was sent.
+
+    A token that is present but broken still raises 401: the client refreshes
+    the session on 401, and silently treating it as anonymous would strand the
+    dashboard on an empty page.
+    """
+    if not authorization and not access_token_cookie:
+        return None
+    return await _resolve_user(
+        session=session,
+        settings=settings,
+        authorization=authorization,
+        access_token_cookie=access_token_cookie,
+    )
 
 
 def require_roles(*allowed_roles: str) -> Callable[[User], User]:

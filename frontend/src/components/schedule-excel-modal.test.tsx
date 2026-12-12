@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { api } from "@/lib/api";
@@ -482,5 +482,96 @@ describe("ScheduleExcelModal", () => {
         expect.objectContaining({ group_id: "group-a" }),
       );
     });
+  });
+
+  it("previews parsed pairs by day and filters them by week parity", async () => {
+    const user = userEvent.setup();
+    const lesson = {
+      course: 1,
+      direction: "09.03.01",
+      program: null,
+      group: "11 группа",
+      subgroup: 1,
+      pair_number: 1,
+      start_time: "08:30",
+      end_time: "10:05",
+      teacher: null,
+      room: null,
+      is_online: false,
+      lesson_type: "practice",
+      notes: [],
+      parsed_by: "regex",
+    };
+    mockedApi.parseScheduleWorkbook.mockResolvedValue({
+      lessons: [
+        {
+          ...lesson,
+          day_of_week: "Понедельник",
+          week_parity: "both",
+          subject: "Математический анализ",
+        },
+        {
+          ...lesson,
+          pair_number: 2,
+          start_time: "10:15",
+          end_time: "11:50",
+          day_of_week: "Вторник",
+          week_parity: "numerator",
+          subject: "Физическая культура",
+        },
+      ],
+      unresolved_cells: [],
+      total_cells_processed: 2,
+      regex_parsed_count: 2,
+      llm_parsed_count: 0,
+      unresolved_count: 0,
+    });
+
+    render(
+      <ScheduleExcelModal
+        open={true}
+        groupName="11 группа"
+        onClose={onClose}
+        onImportComplete={onImportComplete}
+      />,
+    );
+
+    uploadFile();
+    await screen.findByLabelText("Группа");
+    await user.click(
+      screen.getByRole("button", { name: "Разобрать выбранную группу" }),
+    );
+
+    const table = await screen.findByRole("table", {
+      name: "Распознанные пары",
+    });
+    expect(
+      within(table).getByRole("columnheader", { name: "Время" }),
+    ).toBeInTheDocument();
+    expect(
+      within(table).getByRole("columnheader", {
+        name: "Числитель/знаменатель",
+      }),
+    ).toBeInTheDocument();
+    expect(within(table).getByText("Математический анализ")).toBeInTheDocument();
+    expect(
+      within(table).queryByText("Физическая культура"),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Вт" }));
+    expect(
+      within(table).getByText("Физическая культура"),
+    ).toBeInTheDocument();
+    expect(
+      within(table).queryByText("Математический анализ"),
+    ).not.toBeInTheDocument();
+
+    const parityGroup = screen.getByRole("group", { name: "Четность недели" });
+    await user.click(
+      within(parityGroup).getByRole("button", { name: "Знаменатель" }),
+    );
+    expect(
+      screen.getByText("На этот день ничего не распознано"),
+    ).toBeInTheDocument();
   });
 });

@@ -3,9 +3,10 @@ import userEvent from "@testing-library/user-event";
 
 import { api } from "@/lib/api";
 import { apiHomework, apiPair, apiUser } from "@/lib/test-fixtures";
-import { addDays, currentDayName } from "@/lib/week";
+import { addDays, currentDayName, studyWeekParity } from "@/lib/week";
 
 import { ScheduleDashboard } from "./schedule-dashboard";
+import { UserProvider } from "./user-provider";
 
 jest.mock("@/lib/api", () => ({
   api: {
@@ -112,11 +113,42 @@ beforeEach(() => {
 afterEach(() => {
   jest.clearAllMocks();
   window.history.replaceState({}, "", "/");
+  window.localStorage.clear();
 });
 
+function parityControl(): HTMLElement {
+  return screen.getByRole("group", { name: "Неделя" });
+}
+
 describe("ScheduleDashboard", () => {
+  it("starts the week and homework requests before the profile arrives", async () => {
+    let resolveMe: (user: Awaited<ReturnType<typeof api.getMe>>) => void = () => {};
+    mockedApi.getMe.mockReturnValue(
+      new Promise((resolve) => {
+        resolveMe = resolve;
+      }),
+    );
+
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
+
+    await waitFor(() => {
+      expect(mockedApi.getWeekSchedule).toHaveBeenCalledWith(
+        {},
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+      expect(mockedApi.getHomeworks).toHaveBeenCalledWith(
+        undefined,
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+    });
+
+    await act(async () => {
+      resolveMe(apiUser({ id: "me", role: "elder", group_id: "group-1" }));
+    });
+  });
+
   it("renders schedule from the API and shows lessons without homework", async () => {
-    render(<ScheduleDashboard />);
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
 
     const englishHeading = await screen.findByRole("heading", {
       name: "Английский язык",
@@ -127,10 +159,29 @@ describe("ScheduleDashboard", () => {
     ).toBeInTheDocument();
   });
 
+  it("opens the full homework text in a modal", async () => {
+    const user = userEvent.setup();
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
+
+    const mathHeading = await screen.findByRole("heading", {
+      name: "Математический анализ",
+    });
+    const mathCard = mathHeading.closest("article")!;
+
+    await user.click(
+      within(mathCard).getByRole("button", {
+        name: "Открыть задание Математический анализ",
+      }),
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Ряды")).toBeInTheDocument();
+  });
+
   it("creates homework from a lesson card and persists it through the API", async () => {
     const user = userEvent.setup();
 
-    render(<ScheduleDashboard />);
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
 
     const englishHeading = await screen.findByRole("heading", {
       name: "Английский язык",
@@ -173,7 +224,7 @@ describe("ScheduleDashboard", () => {
   it("saves a personal task without binding it to the default lesson", async () => {
     const user = userEvent.setup();
 
-    render(<ScheduleDashboard />);
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
 
     await screen.findByRole("heading", { name: "Английский язык" });
     await user.click(screen.getByRole("button", { name: "Добавить ДЗ" }));
@@ -210,7 +261,7 @@ describe("ScheduleDashboard", () => {
       }),
     ]);
 
-    render(<ScheduleDashboard />);
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
 
     const mathHeading = await screen.findByRole("heading", {
       name: "Математический анализ",
@@ -223,7 +274,7 @@ describe("ScheduleDashboard", () => {
   it("updates existing homework through PATCH instead of creating a duplicate", async () => {
     const user = userEvent.setup();
 
-    render(<ScheduleDashboard />);
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
 
     const mathHeading = await screen.findByRole("heading", {
       name: "Математический анализ",
@@ -252,7 +303,7 @@ describe("ScheduleDashboard", () => {
   it("deletes homework after explicit confirmation", async () => {
     const user = userEvent.setup();
 
-    render(<ScheduleDashboard />);
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
 
     const mathHeading = await screen.findByRole("heading", {
       name: "Математический анализ",
@@ -272,6 +323,7 @@ describe("ScheduleDashboard", () => {
     // Undo toast is visible with close and undo buttons
     expect(screen.getByText(/Задание.*удалено/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Отменить" })).toBeInTheDocument();
+    expect(document.querySelector(".toast-undo-ring")).toBeInTheDocument();
 
     // Closing the toast commits deletion immediately
     await user.click(screen.getByRole("button", { name: "Закрыть" }));
@@ -280,7 +332,7 @@ describe("ScheduleDashboard", () => {
 
   it("allows undoing homework deletion from the undo toast", async () => {
     const user = userEvent.setup();
-    render(<ScheduleDashboard />);
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
 
     const mathHeading = await screen.findByRole("heading", {
       name: "Математический анализ",
@@ -310,7 +362,7 @@ describe("ScheduleDashboard", () => {
       new Error("Only elder, helper or admin may create homework"),
     );
 
-    render(<ScheduleDashboard />);
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
 
     const englishHeading = await screen.findByRole("heading", {
       name: "Английский язык",
@@ -334,7 +386,7 @@ describe("ScheduleDashboard", () => {
   it("parses free text through the backend assistant before saving", async () => {
     const user = userEvent.setup();
 
-    render(<ScheduleDashboard />);
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
 
     await screen.findByRole("heading", { name: "Математический анализ" });
     await user.click(screen.getByRole("button", { name: /Zeta AI/i }));
@@ -364,7 +416,7 @@ describe("ScheduleDashboard", () => {
       apiUser({ id: "me", role: "student", subgroup_number: 1 }),
     );
 
-    render(<ScheduleDashboard />);
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
 
     await screen.findByRole("heading", { name: "Английский язык" });
     expect(
@@ -386,7 +438,7 @@ describe("ScheduleDashboard", () => {
     ]);
     mockedApi.getHomeworks.mockResolvedValue([]);
 
-    render(<ScheduleDashboard />);
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
 
     expect(await screen.findByText("На этот день пар нет")).toBeInTheDocument();
 
@@ -401,14 +453,54 @@ describe("ScheduleDashboard", () => {
     ).toBeInTheDocument();
   });
 
-  it("focuses the lesson requested through the lesson query parameter", async () => {
-    window.history.replaceState(
+  it("defaults the parity filter to the current study week", async () => {
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
+
+    await screen.findByRole("heading", { name: "Английский язык" });
+
+    const expected = studyWeekParity(new Date());
+    const active = within(parityControl()).getByRole("button", {
+      name: expected === "numerator" ? "Числитель" : "Знаменатель",
+    });
+    expect(active).toHaveClass("is-active");
+  });
+
+  it("keeps the chosen parity filter after the page is reopened", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<ScheduleDashboard />, {
+      wrapper: UserProvider,
+    });
+
+    await screen.findByRole("heading", { name: "Английский язык" });
+    await user.click(within(parityControl()).getByRole("button", { name: "Все" }));
+
+    unmount();
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
+
+    await screen.findByRole("heading", { name: "Английский язык" });
+    expect(
+      within(parityControl()).getByRole("button", { name: "Все" }),
+    ).toHaveClass("is-active");
+  });
+
+  it("does not put a misleading dot under the week days", async () => {
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
+
+    await screen.findByRole("heading", { name: "Английский язык" });
+
+    const strip = screen.getByLabelText(/^Неделя \d+–\d+$/);
+    expect(
+      within(strip).queryByLabelText("Есть домашнее задание"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("focuses the lesson requested through the lesson query parameter", async () => {    window.history.replaceState(
       {},
       "",
       "/?lesson=22222222-2222-2222-2222-222222222222",
     );
 
-    render(<ScheduleDashboard />);
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
 
     const mathHeading = await screen.findByRole("heading", {
       name: "Математический анализ",
@@ -422,7 +514,7 @@ describe("ScheduleDashboard", () => {
     mockedApi.getWeekSchedule.mockResolvedValue([]);
     mockedApi.getHomeworks.mockResolvedValue([]);
 
-    render(<ScheduleDashboard />);
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
 
     expect(await screen.findByText("На этот день пар нет")).toBeInTheDocument();
     expect(screen.getByText("Дедлайнов пока нет")).toBeInTheDocument();
@@ -433,12 +525,11 @@ describe("ScheduleDashboard", () => {
       apiUser({ id: "new-user", group_id: null, group_name: null }),
     );
 
-    render(<ScheduleDashboard />);
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
 
     expect(
       await screen.findByRole("heading", { name: "Настройте учебную группу" }),
     ).toBeInTheDocument();
-    expect(mockedApi.getWeekSchedule).not.toHaveBeenCalled();
     expect(
       screen.queryByRole("heading", { name: "Расписание" }),
     ).not.toBeInTheDocument();
@@ -446,7 +537,7 @@ describe("ScheduleDashboard", () => {
 
   it("opens pair editor and creates a new schedule pair through the API", async () => {
     const user = userEvent.setup();
-    render(<ScheduleDashboard />);
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
 
     await screen.findByRole("heading", { name: "Английский язык" });
 
@@ -474,7 +565,7 @@ describe("ScheduleDashboard", () => {
 
   it("edits an existing schedule pair via pencil button", async () => {
     const user = userEvent.setup();
-    render(<ScheduleDashboard />);
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
 
     await screen.findByRole("heading", { name: "Английский язык" });
 
@@ -502,18 +593,22 @@ describe("ScheduleDashboard", () => {
     });
   });
 
-  it("deletes a schedule pair via trash button", async () => {
+  it("deletes a schedule pair from the pair edit modal", async () => {
     const user = userEvent.setup();
     jest.spyOn(window, "confirm").mockReturnValue(true);
 
-    render(<ScheduleDashboard />);
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
 
     await screen.findByRole("heading", { name: "Английский язык" });
 
-    const deleteBtn = screen.getByRole("button", {
-      name: "Удалить пару Английский язык",
-    });
-    await user.click(deleteBtn);
+    expect(
+      screen.queryByRole("button", { name: "Удалить пару Английский язык" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Редактировать пару Английский язык" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Удалить" }));
 
     const closeToast = await screen.findByRole("button", { name: "Закрыть" });
     await user.click(closeToast);
@@ -526,7 +621,8 @@ describe("ScheduleDashboard", () => {
   });
 
   it("commits two quick deletions exactly once each and clears the undo toast", async () => {
-    render(<ScheduleDashboard />);
+    jest.spyOn(window, "confirm").mockReturnValue(true);
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
 
     await screen.findByRole("heading", { name: "Английский язык" });
 
@@ -537,8 +633,9 @@ describe("ScheduleDashboard", () => {
       await act(async () => {});
 
       fireEvent.click(
-        screen.getByRole("button", { name: "Удалить пару Английский язык" }),
+        screen.getByRole("button", { name: "Редактировать пару Английский язык" }),
       );
+      fireEvent.click(screen.getByRole("button", { name: "Удалить" }));
       await act(async () => {});
       await act(async () => {
         jest.advanceTimersByTime(6000);
@@ -559,7 +656,7 @@ describe("ScheduleDashboard", () => {
   it("restores a deleted item and reports an error when deletion fails", async () => {
     mockedApi.deleteHomework.mockRejectedValueOnce(new Error("Сеть недоступна"));
 
-    render(<ScheduleDashboard />);
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
 
     const mathHeading = await screen.findByRole("heading", {
       name: "Математический анализ",
@@ -584,7 +681,7 @@ describe("ScheduleDashboard", () => {
 
   it("opens Excel import modal when import button is clicked", async () => {
     const user = userEvent.setup();
-    render(<ScheduleDashboard />);
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
 
     await screen.findByRole("heading", { name: "Английский язык" });
 
@@ -612,7 +709,7 @@ describe("ScheduleDashboard", () => {
       }),
     );
 
-    render(<ScheduleDashboard />);
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
 
     const addTaskBtn = await screen.findByRole("button", { name: "Добавить задачу" });
     await user.click(addTaskBtn);
