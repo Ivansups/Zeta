@@ -1,4 +1,4 @@
-import { BookOpen, GraduationCap, MapPin, Pencil, Plus, Trash2 } from "lucide-react";
+import { BookOpen, GraduationCap, MapPin, Pencil, Plus } from "lucide-react";
 import { memo } from "react";
 
 import { HomeworkDescription } from "@/components/homework-description";
@@ -12,7 +12,6 @@ export type LessonCardProps = {
   onEditHomework?: (lesson: Lesson) => void;
   onViewHomework?: (lesson: Lesson) => void;
   onEditPair?: (lesson: Lesson) => void;
-  onDeletePair?: (lesson: Lesson) => void;
 };
 
 export const LessonCard = memo(function LessonCard({
@@ -23,7 +22,6 @@ export const LessonCard = memo(function LessonCard({
   onEditHomework,
   onViewHomework,
   onEditPair,
-  onDeletePair,
 }: LessonCardProps): React.JSX.Element {
   return (
     <article
@@ -57,18 +55,6 @@ export const LessonCard = memo(function LessonCard({
                 title="Редактировать пару"
               >
                 <Pencil size={14} />
-              </button>
-            ) : null}
-            {canManage && onDeletePair ? (
-              <button
-                type="button"
-                className="icon-button"
-                onClick={() => onDeletePair(lesson)}
-                aria-label={`Удалить пару ${lesson.subject}`}
-                style={{ padding: "4px", background: "none", border: "none", cursor: "pointer", color: "var(--danger, #ef4444)" }}
-                title="Удалить пару"
-              >
-                <Trash2 size={14} />
               </button>
             ) : null}
           </div>

@@ -7,7 +7,6 @@ import {
   Pencil,
   Plus,
   Sparkles,
-  Trash2,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -575,13 +574,6 @@ export function ScheduleDashboard(): React.JSX.Element {
     [weekPairs, selectedDay],
   );
 
-  const handleDeletePairFromCard = useCallback(
-    async (lesson: Lesson): Promise<void> => {
-      await handleDeletePair(lesson.id);
-    },
-    [handleDeletePair],
-  );
-
   async function handleImportComplete(): Promise<void> {
     if (!groupId) return;
     try {
@@ -815,7 +807,6 @@ export function ScheduleDashboard(): React.JSX.Element {
                     onEditHomework={handleEditHomework}
                     onViewHomework={handleViewHomework}
                     onEditPair={canManage ? handleEditPair : undefined}
-                    onDeletePair={canManage ? handleDeletePairFromCard : undefined}
                   />
                 ))}
                 {canManage ? (
@@ -914,15 +905,6 @@ export function ScheduleDashboard(): React.JSX.Element {
                             title="Редактировать пару"
                           >
                             <Pencil size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            className="icon-button"
-                            onClick={() => void handleDeletePairFromCard(lesson)}
-                            aria-label={`Удалить пару ${lesson.subject}`}
-                            title="Удалить пару"
-                          >
-                            <Trash2 size={14} />
                           </button>
                         </div>
                       ) : null}

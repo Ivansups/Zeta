@@ -592,7 +592,7 @@ describe("ScheduleDashboard", () => {
     });
   });
 
-  it("deletes a schedule pair via trash button", async () => {
+  it("deletes a schedule pair from the pair edit modal", async () => {
     const user = userEvent.setup();
     jest.spyOn(window, "confirm").mockReturnValue(true);
 
@@ -600,10 +600,14 @@ describe("ScheduleDashboard", () => {
 
     await screen.findByRole("heading", { name: "Английский язык" });
 
-    const deleteBtn = screen.getByRole("button", {
-      name: "Удалить пару Английский язык",
-    });
-    await user.click(deleteBtn);
+    expect(
+      screen.queryByRole("button", { name: "Удалить пару Английский язык" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Редактировать пару Английский язык" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Удалить" }));
 
     const closeToast = await screen.findByRole("button", { name: "Закрыть" });
     await user.click(closeToast);
@@ -616,6 +620,7 @@ describe("ScheduleDashboard", () => {
   });
 
   it("commits two quick deletions exactly once each and clears the undo toast", async () => {
+    jest.spyOn(window, "confirm").mockReturnValue(true);
     render(<ScheduleDashboard />, { wrapper: UserProvider });
 
     await screen.findByRole("heading", { name: "Английский язык" });
@@ -627,8 +632,9 @@ describe("ScheduleDashboard", () => {
       await act(async () => {});
 
       fireEvent.click(
-        screen.getByRole("button", { name: "Удалить пару Английский язык" }),
+        screen.getByRole("button", { name: "Редактировать пару Английский язык" }),
       );
+      fireEvent.click(screen.getByRole("button", { name: "Удалить" }));
       await act(async () => {});
       await act(async () => {
         jest.advanceTimersByTime(6000);
