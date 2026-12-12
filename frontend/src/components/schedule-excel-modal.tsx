@@ -12,6 +12,7 @@ import {
   type ApiScheduleScope,
   type ApiUnresolvedCell,
 } from "@/lib/api";
+import { WEEK_DAYS } from "@/lib/week";
 
 import { Modal } from "./ui/modal";
 
@@ -33,6 +34,20 @@ type Selection = {
   course: number;
   group: string;
 };
+
+type ParityFilter = "all" | "numerator" | "denominator";
+
+const PREVIEW_DAY_LABELS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"] as const;
+
+const PARITY_LABELS: Record<string, string> = {
+  numerator: "Числитель",
+  denominator: "Знаменатель",
+  both: "Обе недели",
+};
+
+function isSameDay(value: string, day: string): boolean {
+  return value.trim().toLowerCase() === day.toLowerCase();
+}
 
 function normalizeName(name: string): string {
   return name.split(/\s+/).filter(Boolean).join(" ");
@@ -110,6 +125,8 @@ export function ScheduleExcelModal({
   const [targetGroupId, setTargetGroupId] = useState("");
   const [loadedGroups, setLoadedGroups] = useState<GroupOption[]>([]);
   const [fileNotice, setFileNotice] = useState("");
+  const [previewDay, setPreviewDay] = useState<string>(WEEK_DAYS[0]);
+  const [previewParity, setPreviewParity] = useState<ParityFilter>("all");
 
   useEffect(() => {
     if (!open || (!canPickGroup && groupId)) {
@@ -175,6 +192,18 @@ export function ScheduleExcelModal({
         group_name: selection.group,
       }
     : null;
+  const previewLessons = (parseResult?.lessons ?? [])
+    .filter((lesson) => isSameDay(lesson.day_of_week, previewDay))
+    .filter(
+      (lesson) =>
+        previewParity === "all" ||
+        lesson.week_parity === "both" ||
+        lesson.week_parity === previewParity,
+    )
+    .sort(
+      (a, b) =>
+        a.pair_number - b.pair_number || a.start_time.localeCompare(b.start_time),
+    );
 
   function resetParsedState(): void {
     setParseResult(null);
@@ -183,6 +212,8 @@ export function ScheduleExcelModal({
     setActiveCellSubject({});
     setActiveCellParity({});
     setActiveCellSubgroup({});
+    setPreviewDay(WEEK_DAYS[0]);
+    setPreviewParity("all");
   }
 
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>): Promise<void> {
@@ -233,6 +264,11 @@ export function ScheduleExcelModal({
       const result = await api.parseScheduleWorkbook(selectedFile, scope);
       setParseResult(result);
       setUnresolvedList(result.unresolved_cells || []);
+      const firstDay = WEEK_DAYS.find((day) =>
+        result.lessons.some((lesson) => isSameDay(lesson.day_of_week, day)),
+      );
+      setPreviewDay(firstDay ?? WEEK_DAYS[0]);
+      setPreviewParity("all");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Ошибка при разборе Excel файла");
     } finally {
@@ -582,6 +618,113 @@ export function ScheduleExcelModal({
                 </strong>
               </div>
             </div>
+
+            <section className="import-preview" aria-label="Предпросмотр расписания">
+              <div className="import-preview-head">
+                <div
+                  className="import-day-tabs"
+                  role="group"
+                  aria-label="Дни расписания"
+                >
+                  {PREVIEW_DAY_LABELS.map((label, index) => {
+                    const dayName = WEEK_DAYS[index];
+                    const count = parseResult.lessons.filter((lesson) =>
+                      isSameDay(lesson.day_of_week, dayName),
+                    ).length;
+                    return (
+                      <button
+                        key={dayName}
+                        type="button"
+                        className={dayName === previewDay ? "is-active" : ""}
+                        aria-pressed={dayName === previewDay}
+                        aria-label={label}
+                        onClick={() => setPreviewDay(dayName)}
+                      >
+                        {label}
+                        {count > 0 ? <span>{count}</span> : null}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div
+                  className="segmented-control"
+                  role="group"
+                  aria-label="Четность недели"
+                >
+                  {(["all", "numerator", "denominator"] as ParityFilter[]).map(
+                    (value) => (
+                      <button
+                        key={value}
+                        type="button"
+                        className={previewParity === value ? "is-active" : ""}
+                        aria-pressed={previewParity === value}
+                        onClick={() => setPreviewParity(value)}
+                      >
+                        {value === "all"
+                          ? "Все"
+                          : value === "numerator"
+                            ? "Числитель"
+                            : "Знаменатель"}
+                      </button>
+                    ),
+                  )}
+                </div>
+              </div>
+
+              <div className="import-preview-table-wrap">
+                <table className="import-preview-table" aria-label="Распознанные пары">
+                  <thead>
+                    <tr>
+                      <th>Время</th>
+                      <th>Пара</th>
+                      <th>Числитель/знаменатель</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {previewLessons.length === 0 ? (
+                      <tr>
+                        <td colSpan={3} className="import-preview-empty">
+                          На этот день ничего не распознано
+                        </td>
+                      </tr>
+                    ) : (
+                      previewLessons.map((lesson, index) => (
+                        <tr
+                          key={`${lesson.day_of_week}-${lesson.pair_number}-${lesson.subject}-${lesson.week_parity}-${index}`}
+                        >
+                          <td className="import-preview-time">
+                            {lesson.start_time}–{lesson.end_time}
+                          </td>
+                          <td>
+                            <strong>{lesson.subject}</strong>
+                            {lesson.teacher || lesson.room ? (
+                              <small>
+                                {[lesson.teacher, lesson.room]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </small>
+                            ) : null}
+                            {lesson.subgroup ? (
+                              <small>Подгруппа {lesson.subgroup}</small>
+                            ) : null}
+                          </td>
+                          <td>
+                            <span
+                              className={`import-parity is-${
+                                lesson.week_parity || "both"
+                              }`}
+                            >
+                              {PARITY_LABELS[lesson.week_parity] ?? lesson.week_parity}
+                            </span>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
 
             {unresolvedList.length > 0 ? (
               <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
