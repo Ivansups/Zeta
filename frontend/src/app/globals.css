@@ -803,6 +803,61 @@ a {
   gap: 8px;
 }
 
+.homework-inline-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+}
+
+.lesson-heading h3,
+.homework-card h3 {
+  overflow-wrap: anywhere;
+}
+
+.homework-description {
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
+
+.homework-view-text .homework-description {
+  display: block;
+  overflow: visible;
+}
+
+.homework-view-meta {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0 0 16px;
+}
+
+.homework-view-text {
+  color: var(--foreground);
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.homework-open-btn {
+  border: none;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--primary);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 6px;
+  transition: background-color var(--duration-fast) var(--ease-spring);
+}
+
+.homework-open-btn:hover {
+  background: var(--primary-soft);
+}
+
 .homework-edit-btn {
   background: none;
   border: none;

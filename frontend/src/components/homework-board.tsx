@@ -19,6 +19,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { HomeworkDescription } from "@/components/homework-description";
 import { HomeworkEditor } from "@/components/homework-editor";
+import { HomeworkView, type HomeworkViewData } from "@/components/homework-view";
 import {
   api,
   type ApiHomework,
@@ -128,6 +129,7 @@ type HomeworkCardProps = {
   onRecall?: (homeworkId: string) => Promise<void> | void;
   onModerate?: (homework: ApiHomework) => void;
   onEdit?: (homework: ApiHomework) => void;
+  onOpen?: (card: BoardCard) => void;
   onUpdateParticipant?: (
     homeworkId: string,
     userId: string,
@@ -144,11 +146,15 @@ function HomeworkCard({
   onRecall,
   onModerate,
   onEdit,
+  onOpen,
   onUpdateParticipant,
 }: HomeworkCardProps): React.JSX.Element {
   const { homework, pair, accent } = card;
   const kind = lessonKindOf(pair);
   const location = lessonLocationOf(pair);
+  // The pair is the source of truth for the subject: homework keeps a copy
+  // from creation time and goes stale after the pair is renamed.
+  const title = pair?.subject ?? homework.subject ?? homework.title;
 
   const isAuthor = Boolean(
     currentUserId && homework.created_by_id === currentUserId,
@@ -211,7 +217,7 @@ function HomeworkCard({
           </button>
         ) : null}
         <h3 className={homework.is_completed ? "is-completed" : undefined}>
-          {homework.subject ?? homework.title}
+          {title}
         </h3>
       </div>
 
@@ -286,6 +292,16 @@ function HomeworkCard({
               ? `Подгруппа ${homework.subgroup}`
               : "Вся группа"}
           </span>
+          {onOpen ? (
+            <button
+              type="button"
+              className="homework-open-btn"
+              onClick={() => onOpen(card)}
+              aria-label={`Открыть задание ${title}`}
+            >
+              Открыть
+            </button>
+          ) : null}
           {pair ? (
             <Link className="homework-link" href={`/?lesson=${pair.id}`}>
               К паре <ChevronRight size={14} strokeWidth={2} />
@@ -342,6 +358,23 @@ function HomeworkCard({
   );
 }
 
+function cardViewData(card: BoardCard): HomeworkViewData {
+  const { homework, pair } = card;
+  return {
+    title: pair?.subject ?? homework.subject ?? homework.title,
+    description: homework.description,
+    meta: [
+      lessonKindOf(pair) ?? "Задание",
+      pair ? `${pair.start_time.slice(0, 5)}–${pair.end_time.slice(0, 5)}` : "",
+      lessonLocationOf(pair) ?? "",
+      homework.deadline
+        ? `Сдать до ${formatDeadline(homework.deadline)}`
+        : "Без дедлайна",
+      homework.subgroup ? `Подгруппа ${homework.subgroup}` : "Вся группа",
+    ].filter(Boolean),
+  };
+}
+
 /** Kanban and calendar board for group and personal homework tasks. */
 export function HomeworkBoard(): React.JSX.Element {
   const [viewMode, setViewMode] = useState<HomeworkViewMode>("timeline");
@@ -354,6 +387,7 @@ export function HomeworkBoard(): React.JSX.Element {
   const [canManage, setCanManage] = useState<boolean>(false);
   const [moderatingHomework, setModeratingHomework] =
     useState<ApiHomework | null>(null);
+  const [viewingCard, setViewingCard] = useState<BoardCard | null>(null);
   const [editorState, setEditorState] = useState<{
     open: boolean;
     forcePersonal: boolean;
@@ -860,6 +894,7 @@ export function HomeworkBoard(): React.JSX.Element {
                         onRecall={handleRecall}
                         onModerate={setModeratingHomework}
                         onEdit={openEditModal}
+                        onOpen={setViewingCard}
                         onUpdateParticipant={handleUpdateParticipant}
                       />
                     ))
@@ -916,6 +951,7 @@ export function HomeworkBoard(): React.JSX.Element {
                         onRecall={handleRecall}
                         onModerate={setModeratingHomework}
                         onEdit={openEditModal}
+                        onOpen={setViewingCard}
                         onUpdateParticipant={handleUpdateParticipant}
                       />
                     ))
@@ -961,6 +997,7 @@ export function HomeworkBoard(): React.JSX.Element {
                   onRecall={handleRecall}
                   onModerate={setModeratingHomework}
                   onEdit={openEditModal}
+                  onOpen={setViewingCard}
                   onUpdateParticipant={handleUpdateParticipant}
                 />
               ))
@@ -975,6 +1012,13 @@ export function HomeworkBoard(): React.JSX.Element {
         <div className="toast" role="alert">
           {actionError}
         </div>
+      ) : null}
+
+      {viewingCard ? (
+        <HomeworkView
+          data={cardViewData(viewingCard)}
+          onClose={() => setViewingCard(null)}
+        />
       ) : null}
 
       <HomeworkEditor

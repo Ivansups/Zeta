@@ -9,6 +9,7 @@ export type LessonCardProps = {
   canManage?: boolean;
   onAddHomework?: (lesson: Lesson) => void;
   onEditHomework?: (lesson: Lesson) => void;
+  onViewHomework?: (lesson: Lesson) => void;
   onEditPair?: (lesson: Lesson) => void;
   onDeletePair?: (lesson: Lesson) => void;
 };
@@ -19,6 +20,7 @@ export function LessonCard({
   canManage = false,
   onAddHomework,
   onEditHomework,
+  onViewHomework,
   onEditPair,
   onDeletePair,
 }: LessonCardProps): React.JSX.Element {
@@ -86,16 +88,28 @@ export function LessonCard({
             <div className="homework-inline-body">
               <div className="homework-inline-header">
                 <strong>Домашнее задание</strong>
-                {canManage && onEditHomework ? (
-                  <button
-                    className="homework-edit-btn"
-                    type="button"
-                    onClick={() => onEditHomework(lesson)}
-                    aria-label={`Изменить задание для ${lesson.subject}`}
-                  >
-                    Изменить
-                  </button>
-                ) : null}
+                <div className="homework-inline-actions">
+                  {onViewHomework ? (
+                    <button
+                      className="homework-edit-btn"
+                      type="button"
+                      onClick={() => onViewHomework(lesson)}
+                      aria-label={`Открыть задание ${lesson.subject}`}
+                    >
+                      Открыть
+                    </button>
+                  ) : null}
+                  {canManage && onEditHomework ? (
+                    <button
+                      className="homework-edit-btn"
+                      type="button"
+                      onClick={() => onEditHomework(lesson)}
+                      aria-label={`Изменить задание для ${lesson.subject}`}
+                    >
+                      Изменить
+                    </button>
+                  ) : null}
+                </div>
               </div>
               <HomeworkDescription text={lesson.homework.description} />
             </div>

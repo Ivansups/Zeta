@@ -564,6 +564,48 @@ describe("HomeworkBoard", () => {
     );
   });
 
+  it("shows the current pair name instead of a stale homework subject", async () => {
+    mockedApi.getHomeworks.mockResolvedValue([
+      apiHomework({
+        id: "hw-renamed",
+        subject: "Старое название пары",
+        schedule_pair_id: "pair-math",
+        deadline: deadlineInDays(0),
+        created_by_id: "me",
+      }),
+    ]);
+    mockedApi.getWeekSchedule.mockResolvedValue([
+      apiPair({ id: "pair-math", subject: "Новое название пары" }),
+    ]);
+
+    render(<HomeworkBoard />);
+
+    expect(
+      await screen.findByRole("heading", { name: "Новое название пары" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Старое название пары")).not.toBeInTheDocument();
+  });
+
+  it("opens the full homework in a modal with a copy action", async () => {
+    const user = userEvent.setup();
+    render(<HomeworkBoard />);
+
+    await screen.findByText("Исследовать ряды на сходимость");
+    await user.click(
+      screen.getByRole("button", {
+        name: "Открыть задание Математический анализ",
+      }),
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByText("Исследовать ряды на сходимость"),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: /Скопировать/ }),
+    ).toBeInTheDocument();
+  });
+
   it("shows onboarding instead of an empty board when the user has no group", async () => {
     mockedApi.getMe.mockResolvedValue(
       apiUser({ id: "new-user", group_id: null, group_name: null }),

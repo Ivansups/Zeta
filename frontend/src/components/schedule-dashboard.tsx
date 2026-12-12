@@ -34,6 +34,7 @@ import {
 } from "@/lib/week";
 
 import { HomeworkEditor } from "./homework-editor";
+import { HomeworkView, type HomeworkViewData } from "./homework-view";
 import { LessonCard } from "./lesson-card";
 import { OnboardingCard } from "./onboarding-card";
 import { ScheduleExcelModal } from "./schedule-excel-modal";
@@ -162,6 +163,7 @@ export function ScheduleDashboard(): React.JSX.Element {
       isPersonal?: boolean;
     } | null;
   }>({ open: false, mode: "form", initialData: null });
+  const [viewingLesson, setViewingLesson] = useState<Lesson | null>(null);
   type PendingDeletion = {
     id: string;
     type: "homework" | "pair";
@@ -396,6 +398,25 @@ export function ScheduleDashboard(): React.JSX.Element {
   function handleParityChange(next: WeekParityFilter): void {
     setParity(next);
     window.localStorage.setItem(PARITY_STORAGE_KEY, next);
+  }
+
+  function handleViewHomework(lesson: Lesson): void {
+    setViewingLesson(lesson);
+  }
+
+  function homeworkViewData(lesson: Lesson): HomeworkViewData {
+    const homework = lesson.homework;
+    return {
+      title: lesson.subject,
+      description: homework?.description ?? "",
+      meta: [
+        lesson.kind,
+        `${lesson.time}–${lesson.endTime}`,
+        lesson.location,
+        homework?.dueDate ? `Сдать до ${formatDeadline(homework.dueDate)}` : "",
+        lesson.subgroup === "all" ? "Вся группа" : `Подгруппа ${lesson.subgroup}`,
+      ].filter(Boolean),
+    };
   }
 
   function handleAddHomework(lesson: Lesson): void {
@@ -780,6 +801,7 @@ export function ScheduleDashboard(): React.JSX.Element {
                     canManage={canManage}
                     onAddHomework={handleAddHomework}
                     onEditHomework={handleEditHomework}
+                    onViewHomework={handleViewHomework}
                     onEditPair={canManage ? handleEditPair : undefined}
                     onDeletePair={canManage ? handleDeletePairFromCard : undefined}
                   />
@@ -937,6 +959,12 @@ export function ScheduleDashboard(): React.JSX.Element {
         <div className="toast" role="status">
           {savedMessage}
         </div>
+      ) : null}
+      {viewingLesson?.homework ? (
+        <HomeworkView
+          data={homeworkViewData(viewingLesson)}
+          onClose={() => setViewingLesson(null)}
+        />
       ) : null}
       <HomeworkEditor
         open={editorState.open}

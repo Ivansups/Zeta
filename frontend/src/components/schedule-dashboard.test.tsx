@@ -132,6 +132,25 @@ describe("ScheduleDashboard", () => {
     ).toBeInTheDocument();
   });
 
+  it("opens the full homework text in a modal", async () => {
+    const user = userEvent.setup();
+    render(<ScheduleDashboard />);
+
+    const mathHeading = await screen.findByRole("heading", {
+      name: "Математический анализ",
+    });
+    const mathCard = mathHeading.closest("article")!;
+
+    await user.click(
+      within(mathCard).getByRole("button", {
+        name: "Открыть задание Математический анализ",
+      }),
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Ряды")).toBeInTheDocument();
+  });
+
   it("creates homework from a lesson card and persists it through the API", async () => {
     const user = userEvent.setup();
 
