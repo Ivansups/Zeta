@@ -10,10 +10,10 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 
 import { ToastProvider } from "@/components/ui/toast";
-import { UserProvider, useUser } from "@/components/user-provider";
+import { UserProvider, useHasUserProvider, useUser } from "@/components/user-provider";
 import type { ApiUser } from "@/lib/api";
 import { currentSemesterLabel, currentStudyWeek } from "@/lib/week";
 
@@ -72,24 +72,45 @@ export function toShellUser(user: ApiUser): ShellUser {
 }
 
 export function AppShell({ active, children }: AppShellProps): React.JSX.Element {
+  const hasParentUserProvider = useHasUserProvider();
   return (
     <ToastProvider>
       <UserProvider>
-        <AppShellFrame active={active}>{children}</AppShellFrame>
+        <AppShellFrame active={active} shouldFetchUser={hasParentUserProvider}>
+          {children}
+        </AppShellFrame>
       </UserProvider>
     </ToastProvider>
   );
 }
 
-function AppShellFrame({ active, children }: AppShellProps): React.JSX.Element {
+function AppShellFrame({
+  active,
+  shouldFetchUser,
+  children,
+}: AppShellProps & { shouldFetchUser: boolean }): React.JSX.Element {
   const router = useRouter();
-  const { user } = useUser();
-  const semester = currentSemesterLabel(new Date());
-  const week = currentStudyWeek(new Date());
+  const { user, reload } = useUser();
+  const { semester, week } = useMemo(() => {
+    const now = new Date();
+    return {
+      semester: currentSemesterLabel(now),
+      week: currentStudyWeek(now),
+    };
+  }, []);
+  const requestedProfileRef = useRef(false);
   const displayedUser = user ? toShellUser(user) : null;
   const avatarLabel = displayedUser
     ? displayedUser.initials || displayedUser.name.slice(0, 2).toUpperCase()
     : "";
+
+  useEffect(() => {
+    if (!shouldFetchUser || user !== undefined || requestedProfileRef.current) {
+      return;
+    }
+    requestedProfileRef.current = true;
+    void reload();
+  }, [shouldFetchUser, user, reload]);
 
   useEffect(() => {
     if (user !== null) {

@@ -33,4 +33,20 @@ describe("UserProvider", () => {
     expect(await screen.findAllByText("Данил")).toHaveLength(2);
     expect(mockedApi.getMe).toHaveBeenCalledTimes(1);
   });
+
+  it("skips initial fetch when autoFetch is false and reuses parent provider", async () => {
+    mockedApi.getMe.mockClear();
+    mockedApi.getMe.mockResolvedValue(apiUser({ id: "me", display_name: "Данил" }));
+
+    render(
+      <UserProvider autoFetch={false}>
+        <UserProvider>
+          <ProfileName />
+        </UserProvider>
+      </UserProvider>,
+    );
+
+    expect(screen.getByText("loading")).toBeInTheDocument();
+    expect(mockedApi.getMe).not.toHaveBeenCalled();
+  });
 });

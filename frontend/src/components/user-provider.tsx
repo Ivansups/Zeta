@@ -23,8 +23,15 @@ type UserContextValue = {
 
 const UserContext = createContext<UserContextValue | null>(null);
 
-/** Single owner of the session profile: one `/auth/me` per shell page. */
-export function UserProvider({ children }: { children: ReactNode }): React.JSX.Element {
+/** Single owner of the session profile: shared across pages when mounted in RootLayout. */
+export function UserProvider({
+  children,
+  autoFetch = true,
+}: {
+  children: ReactNode;
+  autoFetch?: boolean;
+}): React.JSX.Element {
+  const existing = useContext(UserContext);
   const [user, setUser] = useState<UserState>(undefined);
 
   const reload = useCallback(async (): Promise<ApiUser | null> => {
@@ -34,6 +41,9 @@ export function UserProvider({ children }: { children: ReactNode }): React.JSX.E
   }, []);
 
   useEffect(() => {
+    if (existing) {
+      return;
+    }
     let cancelled = false;
 
     function refresh(): void {
@@ -44,20 +54,30 @@ export function UserProvider({ children }: { children: ReactNode }): React.JSX.E
       });
     }
 
-    refresh();
+    if (autoFetch) {
+      refresh();
+    }
     window.addEventListener("user-updated", refresh);
     return () => {
       cancelled = true;
       window.removeEventListener("user-updated", refresh);
     };
-  }, []);
+  }, [existing, autoFetch]);
 
   const value = useMemo(
     () => ({ user, setUser, reload }),
     [user, reload],
   );
 
+  if (existing) {
+    return <>{children}</>;
+  }
+
   return <UserContext.Provider value={value}>{children}</UserContext.Provider>;
+}
+
+export function useHasUserProvider(): boolean {
+  return useContext(UserContext) !== null;
 }
 
 export function useUser(): UserContextValue {

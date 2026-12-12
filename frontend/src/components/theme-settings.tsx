@@ -28,11 +28,14 @@ export function ThemeSettings(): React.JSX.Element {
       user.role === "elder" ? "староста" : user.role,
       user.subgroup_number ? `подгруппа ${user.subgroup_number}` : "",
     ].filter(Boolean);
-    return `${name}${details.length ? ` · ${details.join(" · ")}` : ""}`;
+    return {
+      name,
+      subtitle: details.join(" · "),
+    };
   }, [user]);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = resolveTheme();
+    document.documentElement.dataset.theme = theme;
   }, [theme]);
 
 
@@ -59,8 +62,8 @@ export function ThemeSettings(): React.JSX.Element {
               <button className="settings-row" type="button">
                 <span className="settings-icon"><UserRound size={18} strokeWidth={1.75} /></span>
                 <span>
-                  <strong>{profile ? profile.split(" · ")[0] : "Профиль"}</strong>
-                  <small>{profile ? profile.split(" · ").slice(1).join(" · ") : "Войдите через Telegram"}</small>
+                  <strong>{profile ? profile.name : "Профиль"}</strong>
+                  <small>{profile ? profile.subtitle : "Войдите через Telegram"}</small>
                 </span>
                 <ChevronRight size={18} />
               </button>

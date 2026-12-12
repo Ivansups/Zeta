@@ -1,4 +1,5 @@
 import { BookOpen, GraduationCap, MapPin, Pencil, Plus, Trash2 } from "lucide-react";
+import { memo } from "react";
 
 import { HomeworkDescription } from "@/components/homework-description";
 import type { Lesson } from "@/lib/types";
@@ -14,7 +15,7 @@ export type LessonCardProps = {
   onDeletePair?: (lesson: Lesson) => void;
 };
 
-export function LessonCard({
+export const LessonCard = memo(function LessonCard({
   lesson,
   focused = false,
   canManage = false,
@@ -133,4 +134,4 @@ export function LessonCard({
       </div>
     </article>
   );
-}
+});

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 import type { ReactNode } from "react";
 import { ToastProvider } from "@/components/ui/toast";
+import { UserProvider } from "@/components/user-provider";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import { darkColors, lightColors } from "../theme";
 import "./globals.css";
@@ -39,7 +40,9 @@ export default function RootLayout({
           src="https://telegram.org/js/telegram-web-app.js"
           strategy="beforeInteractive"
         />
-        <ToastProvider>{children}</ToastProvider>
+        <ToastProvider>
+          <UserProvider autoFetch={false}>{children}</UserProvider>
+        </ToastProvider>
       </body>
     </html>
   );
