@@ -992,16 +992,20 @@ a {
 
 .lesson-homework-empty {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
   margin-top: 12px;
 }
 
 .lesson-add-hw-btn {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 6px;
+  margin-left: auto;
+  white-space: nowrap;
   background: var(--surface-muted);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
