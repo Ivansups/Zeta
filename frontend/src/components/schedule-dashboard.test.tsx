@@ -132,8 +132,14 @@ describe("ScheduleDashboard", () => {
     render(<ScheduleDashboard />, { wrapper: UserProvider });
 
     await waitFor(() => {
-      expect(mockedApi.getWeekSchedule).toHaveBeenCalledWith();
-      expect(mockedApi.getHomeworks).toHaveBeenCalledWith();
+      expect(mockedApi.getWeekSchedule).toHaveBeenCalledWith(
+        {},
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+      expect(mockedApi.getHomeworks).toHaveBeenCalledWith(
+        undefined,
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
     });
 
     await act(async () => {

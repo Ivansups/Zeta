@@ -18,6 +18,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
 import { HomeworkDescription } from "@/components/homework-description";
+import { HomeworkSkeleton } from "@/components/ui/skeleton";
 import { HomeworkEditor } from "@/components/homework-editor";
 import { HomeworkView, type HomeworkViewData } from "@/components/homework-view";
 import {
@@ -436,15 +437,15 @@ export function HomeworkBoard(): React.JSX.Element {
   );
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
     async function load(): Promise<void> {
       // The homework and schedule endpoints take the group from the token, so
       // both requests start immediately, in parallel with the shared profile.
       const [list, weekPairs] = await Promise.all([
-        api.getHomeworks().catch(() => [] as ApiHomework[]),
-        api.getWeekSchedule().catch(() => [] as ApiSchedulePair[]),
+        api.getHomeworks(undefined, { signal: controller.signal }).catch(() => [] as ApiHomework[]),
+        api.getWeekSchedule({}, { signal: controller.signal }).catch(() => [] as ApiSchedulePair[]),
       ]);
-      if (cancelled) {
+      if (controller.signal.aborted) {
         return;
       }
       setHomeworks(list);
@@ -453,7 +454,7 @@ export function HomeworkBoard(): React.JSX.Element {
     }
     void load();
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, []);
 
@@ -832,7 +833,9 @@ export function HomeworkBoard(): React.JSX.Element {
       ) : null}
 
       <div className="homework-board-summary">
-        {viewMode === "timeline" ? (
+        {!loaded ? (
+        <HomeworkSkeleton />
+      ) : viewMode === "timeline" ? (
           <>
             <span>{homeworksLabel(cards.length)}</span>
             <span className="summary-dot" aria-hidden="true" />
@@ -847,7 +850,9 @@ export function HomeworkBoard(): React.JSX.Element {
         )}
       </div>
 
-      {viewMode === "timeline" ? (
+      {!loaded ? (
+        <HomeworkSkeleton />
+      ) : viewMode === "timeline" ? (
         <div
           className="kanban-grid"
           style={

@@ -10,8 +10,10 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { ScheduleSkeleton } from "@/components/ui/skeleton";
 import {
   api,
   type ApiHomework,
@@ -183,17 +185,22 @@ export function ScheduleDashboard(): React.JSX.Element {
   const committedDeletionRef = useRef<string | null>(null);
   const deletionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const commitPendingDeletion = useCallback(async (pending: PendingDeletion): Promise<void> => {
-    if (committedDeletionRef.current === pending.id) {
-      return;
-    }
-    committedDeletionRef.current = pending.id;
-    try {
-      if (pending.type === "homework") {
-        await api.deleteHomework(pending.id);
-      } else {
-        await api.deleteSchedulePair(pending.id);
+  const commitPendingDeletion = useCallback(
+    async (pending: PendingDeletion, keepalive = false): Promise<void> => {
+      if (committedDeletionRef.current === pending.id) {
+        return;
       }
+      committedDeletionRef.current = pending.id;
+      try {
+        if (pending.type === "homework") {
+          await (keepalive
+            ? api.deleteHomework(pending.id, { keepalive: true })
+            : api.deleteHomework(pending.id));
+        } else {
+          await (keepalive
+            ? api.deleteSchedulePair(pending.id, { keepalive: true })
+            : api.deleteSchedulePair(pending.id));
+        }
     } catch (err) {
       committedDeletionRef.current = null;
       if (pending.type === "homework") {
@@ -247,7 +254,7 @@ export function ScheduleDashboard(): React.JSX.Element {
         return;
       }
       clearPendingDeletionTimer();
-      void commitPendingDeletion(pending);
+      void commitPendingDeletion(pending, true);
     };
   }, [clearPendingDeletionTimer, commitPendingDeletion]);
 
@@ -273,16 +280,16 @@ export function ScheduleDashboard(): React.JSX.Element {
   }
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
 
     async function loadData(): Promise<void> {
       // The week and homework endpoints take the group from the access token,
       // so this no longer waits for the profile: one round trip instead of two.
       const [weekPairs_, homeworkList] = await Promise.all([
-        api.getWeekSchedule().catch(() => [] as ApiSchedulePair[]),
-        api.getHomeworks().catch(() => [] as ApiHomework[]),
+        api.getWeekSchedule({}, { signal: controller.signal }).catch(() => [] as ApiSchedulePair[]),
+        api.getHomeworks(undefined, { signal: controller.signal }).catch(() => [] as ApiHomework[]),
       ]);
-      if (cancelled) {
+      if (controller.signal.aborted) {
         return;
       }
 
@@ -302,7 +309,7 @@ export function ScheduleDashboard(): React.JSX.Element {
 
     void loadData();
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, []);
 
@@ -332,21 +339,29 @@ export function ScheduleDashboard(): React.JSX.Element {
     [homeworks, subgroup],
   );
 
+  const lessonsByDay = useMemo(() => {
+    const grouped = new Map<string, Lesson[]>();
+    for (const pair of weekPairs) {
+      if (!pairMatchesParity(pair, parity)) {
+        continue;
+      }
+      const lesson = mapApiPairToLesson(pair, visibleHomeworks, today);
+      if (lesson.subgroup !== "all" && subgroup !== "all" && lesson.subgroup !== subgroup) {
+        continue;
+      }
+      const existing = grouped.get(pair.day_of_week);
+      if (existing) {
+        existing.push(lesson);
+      } else {
+        grouped.set(pair.day_of_week, [lesson]);
+      }
+    }
+    return grouped;
+  }, [weekPairs, parity, visibleHomeworks, subgroup, today]);
+
   const lessonsForDay = useCallback(
-    (dayName: string): Lesson[] =>
-      weekPairs
-        .filter(
-          (pair) =>
-            pair.day_of_week === dayName && pairMatchesParity(pair, parity),
-        )
-        .map((pair) => mapApiPairToLesson(pair, visibleHomeworks, today))
-        .filter(
-          (lesson) =>
-            lesson.subgroup === "all" ||
-            subgroup === "all" ||
-            lesson.subgroup === subgroup,
-        ),
-    [weekPairs, parity, visibleHomeworks, subgroup, today],
+    (dayName: string): Lesson[] => lessonsByDay.get(dayName) ?? [],
+    [lessonsByDay],
   );
 
   const dayLessons = useMemo(
@@ -384,9 +399,9 @@ export function ScheduleDashboard(): React.JSX.Element {
     window.localStorage.setItem(PARITY_STORAGE_KEY, next);
   }
 
-  function handleViewHomework(lesson: Lesson): void {
+  const handleViewHomework = useCallback((lesson: Lesson): void => {
     setViewingLesson(lesson);
-  }
+  }, []);
 
   function homeworkViewData(lesson: Lesson): HomeworkViewData {
     const homework = lesson.homework;
@@ -403,7 +418,7 @@ export function ScheduleDashboard(): React.JSX.Element {
     };
   }
 
-  function handleAddHomework(lesson: Lesson): void {
+  const handleAddHomework = useCallback((lesson: Lesson): void => {
     setEditorState({
       open: true,
       mode: "form",
@@ -414,9 +429,9 @@ export function ScheduleDashboard(): React.JSX.Element {
         description: "",
       },
     });
-  }
+  }, []);
 
-  function handleEditHomework(lesson: Lesson): void {
+  const handleEditHomework = useCallback((lesson: Lesson): void => {
     if (!lesson.homework) {
       return;
     }
@@ -432,7 +447,7 @@ export function ScheduleDashboard(): React.JSX.Element {
         isPersonal: lesson.homework.isPersonal,
       },
     });
-  }
+  }, []);
 
   async function handleSave(draft: HomeworkDraft): Promise<void> {
     const lesson = draft.isPersonal
@@ -526,43 +541,56 @@ export function ScheduleDashboard(): React.JSX.Element {
     }
   }
 
-  async function handleDeletePair(pairId: string): Promise<void> {
-    const target = weekPairs.find((p) => p.id === pairId);
-    if (!target) return;
+  const handleDeletePair = useCallback(
+    async (pairId: string): Promise<void> => {
+      const target = weekPairs.find((p) => p.id === pairId);
+      if (!target) return;
 
-    if (pendingDeletionRef.current) {
-      clearPendingDeletionTimer();
-      await commitPendingDeletion(pendingDeletionRef.current);
-    }
+      if (pendingDeletionRef.current) {
+        clearPendingDeletionTimer();
+        await commitPendingDeletion(pendingDeletionRef.current);
+      }
 
-    setWeekPairs((prev) => prev.filter((p) => p.id !== pairId));
+      setWeekPairs((prev) => prev.filter((p) => p.id !== pairId));
 
-    schedulePendingDeletion({
-      id: pairId,
-      type: "pair",
-      item: target,
-      title: `Пара «${target.subject}» удалена`,
-    });
-  }
+      schedulePendingDeletion({
+        id: pairId,
+        type: "pair",
+        item: target,
+        title: `Пара «${target.subject}» удалена`,
+      });
+    },
+    [weekPairs, clearPendingDeletionTimer, commitPendingDeletion, schedulePendingDeletion],
+  );
 
-  function handleEditPair(lesson: Lesson): void {
-    const pair = weekPairs.find((p) => p.id === lesson.id) || null;
-    setPairEditorState({
-      open: true,
-      initialPair: pair,
-      initialDay: pair?.day_of_week || selectedDay,
-    });
-  }
+  const handleEditPair = useCallback(
+    (lesson: Lesson): void => {
+      const pair = weekPairs.find((p) => p.id === lesson.id) || null;
+      setPairEditorState({
+        open: true,
+        initialPair: pair,
+        initialDay: pair?.day_of_week || selectedDay,
+      });
+    },
+    [weekPairs, selectedDay],
+  );
 
-  async function handleDeletePairFromCard(lesson: Lesson): Promise<void> {
-    await handleDeletePair(lesson.id);
-  }
+  const handleDeletePairFromCard = useCallback(
+    async (lesson: Lesson): Promise<void> => {
+      await handleDeletePair(lesson.id);
+    },
+    [handleDeletePair],
+  );
 
   async function handleImportComplete(): Promise<void> {
     if (!groupId) return;
-    const pairs = await api.getWeekSchedule({ group_id: groupId }).catch(() => []);
-    setWeekPairs(pairs);
-    setSavedMessage("Расписание успешно импортировано");
+    try {
+      const pairs = await api.getWeekSchedule({ group_id: groupId });
+      setWeekPairs(pairs);
+      setSavedMessage("Расписание успешно импортировано");
+    } catch {
+      setSavedMessage("Расписание импортировано, но не удалось обновить список");
+    }
   }
 
   if (loaded && user && !user.group_id) {
@@ -754,7 +782,7 @@ export function ScheduleDashboard(): React.JSX.Element {
             </div>
 
             {!loaded ? (
-              <p className="kanban-empty">Загружаем расписание…</p>
+              <ScheduleSkeleton />
             ) : dayLessons.length === 0 ? (
               <div className="kanban-empty" style={{ textAlign: "center", padding: "32px 16px" }}>
                 <p>На этот день пар нет</p>
@@ -847,9 +875,9 @@ export function ScheduleDashboard(): React.JSX.Element {
               ))
             )}
 
-            <a className="text-link" href="/homework">
+            <Link className="text-link" href="/homework">
               Все задания <ChevronRight size={15} strokeWidth={2} />
-            </a>
+            </Link>
           </aside>
         </section>
       ) : (

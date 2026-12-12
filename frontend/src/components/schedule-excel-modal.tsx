@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertCircle, Check, CheckCircle2, FileSpreadsheet, Loader2, Upload } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   api,
@@ -26,6 +26,8 @@ export type ScheduleExcelModalProps = {
 };
 
 type ManualResolvedPair = ApiSchedulePairCreate & { id: string };
+
+type UnresolvedEntry = ApiUnresolvedCell & { _key: string };
 
 type GroupOption = Pick<ApiGroupAdminSummary, "id" | "name">;
 
@@ -117,11 +119,11 @@ export function ScheduleExcelModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [parseResult, setParseResult] = useState<ApiScheduleParseResult | null>(null);
-  const [unresolvedList, setUnresolvedList] = useState<ApiUnresolvedCell[]>([]);
+  const [unresolvedList, setUnresolvedList] = useState<UnresolvedEntry[]>([]);
   const [manuallyResolved, setManuallyResolved] = useState<ManualResolvedPair[]>([]);
-  const [activeCellSubject, setActiveCellSubject] = useState<Record<number, string>>({});
-  const [activeCellParity, setActiveCellParity] = useState<Record<number, string>>({});
-  const [activeCellSubgroup, setActiveCellSubgroup] = useState<Record<number, number | null>>({});
+  const [activeCellSubject, setActiveCellSubject] = useState<Record<string, string>>({});
+  const [activeCellParity, setActiveCellParity] = useState<Record<string, string>>({});
+  const [activeCellSubgroup, setActiveCellSubgroup] = useState<Record<string, number | null>>({});
   const [targetGroupId, setTargetGroupId] = useState("");
   const [loadedGroups, setLoadedGroups] = useState<GroupOption[]>([]);
   const [fileNotice, setFileNotice] = useState("");
@@ -129,26 +131,76 @@ export function ScheduleExcelModal({
   const [previewParity, setPreviewParity] = useState<ParityFilter>("all");
 
   useEffect(() => {
-    if (!open || (!canPickGroup && groupId)) {
+    if (!open || (!canPickGroup && groupId) || loadedGroups.length > 0) {
       return;
     }
-    let cancelled = false;
+    const controller = new AbortController();
     api
-      .listAdminGroups()
+      .listAdminGroups({ signal: controller.signal })
       .then((groups) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setLoadedGroups(groups.map((group) => ({ id: group.id, name: group.name })));
         }
       })
       .catch(() => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setError("Не удалось загрузить список групп");
         }
       });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [open, groupId, canPickGroup]);
+  }, [open, groupId, canPickGroup, loadedGroups.length]);
+
+  const sheet = useMemo(
+    () => inspection?.sheets.find((item) => item.name === selection?.sheet),
+    [inspection, selection?.sheet],
+  );
+  const courses = useMemo(
+    () => [...new Set((sheet?.groups ?? []).map((group) => group.course))].sort((a, b) => a - b),
+    [sheet],
+  );
+  const groups = useMemo(
+    () => (sheet?.groups ?? []).filter((group) => group.course === selection?.course),
+    [sheet, selection?.course],
+  );
+  const scope: ApiScheduleScope | null = useMemo(
+    () =>
+      selection
+        ? {
+            sheet_name: selection.sheet,
+            course: selection.course,
+            group_name: selection.group,
+          }
+        : null,
+    [selection],
+  );
+  const previewDayCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const lesson of parseResult?.lessons ?? []) {
+      const matchedDay = WEEK_DAYS.find((dayName) => isSameDay(lesson.day_of_week, dayName));
+      if (matchedDay) {
+        counts.set(matchedDay, (counts.get(matchedDay) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [parseResult?.lessons]);
+  const previewLessons = useMemo(
+    () =>
+      (parseResult?.lessons ?? [])
+        .filter((lesson) => isSameDay(lesson.day_of_week, previewDay))
+        .filter(
+          (lesson) =>
+            previewParity === "all" ||
+            lesson.week_parity === "both" ||
+            lesson.week_parity === previewParity,
+        )
+        .sort(
+          (a, b) =>
+            a.pair_number - b.pair_number || a.start_time.localeCompare(b.start_time),
+        ),
+    [parseResult?.lessons, previewDay, previewParity],
+  );
 
   if (!open) {
     return null;
@@ -178,32 +230,6 @@ export function ScheduleExcelModal({
   const targetGroup = targetGroupId || groupId || targetOptions[0]?.id || "";
   const activeGroupName =
     targetOptions.find((group) => group.id === targetGroup)?.name ?? groupName;
-  const sheet = inspection?.sheets.find((item) => item.name === selection?.sheet);
-  const courses = [
-    ...new Set((sheet?.groups ?? []).map((group) => group.course)),
-  ].sort((a, b) => a - b);
-  const groups = (sheet?.groups ?? []).filter(
-    (group) => group.course === selection?.course,
-  );
-  const scope: ApiScheduleScope | null = selection
-    ? {
-        sheet_name: selection.sheet,
-        course: selection.course,
-        group_name: selection.group,
-      }
-    : null;
-  const previewLessons = (parseResult?.lessons ?? [])
-    .filter((lesson) => isSameDay(lesson.day_of_week, previewDay))
-    .filter(
-      (lesson) =>
-        previewParity === "all" ||
-        lesson.week_parity === "both" ||
-        lesson.week_parity === previewParity,
-    )
-    .sort(
-      (a, b) =>
-        a.pair_number - b.pair_number || a.start_time.localeCompare(b.start_time),
-    );
 
   function resetParsedState(): void {
     setParseResult(null);
@@ -263,7 +289,12 @@ export function ScheduleExcelModal({
     try {
       const result = await api.parseScheduleWorkbook(selectedFile, scope);
       setParseResult(result);
-      setUnresolvedList(result.unresolved_cells || []);
+      setUnresolvedList(
+        (result.unresolved_cells || []).map((cell, idx) => ({
+          ...cell,
+          _key: `${idx}-${cell.day_of_week}-${cell.pair_number}-${cell.raw_text}`,
+        })),
+      );
       const firstDay = WEEK_DAYS.find((day) =>
         result.lessons.some((lesson) => isSameDay(lesson.day_of_week, day)),
       );
@@ -276,22 +307,22 @@ export function ScheduleExcelModal({
     }
   }
 
-  function handleResolveCell(index: number): void {
-    const item = unresolvedList[index];
+  function handleResolveCell(cellKey: string): void {
+    const item = unresolvedList.find((entry) => entry._key === cellKey);
     if (!item) return;
     if (!targetGroup) {
       setError("Не выбрана учебная группа для сохранения расписания");
       return;
     }
 
-    const subject = (activeCellSubject[index] || item.raw_text).trim();
+    const subject = (activeCellSubject[cellKey] ?? item.raw_text).trim();
     if (!subject) return;
 
-    const parity = activeCellParity[index] || item.week_parity || "both";
-    const subg = activeCellSubgroup[index] !== undefined ? activeCellSubgroup[index] : null;
+    const parity = activeCellParity[cellKey] || item.week_parity || "both";
+    const subg = activeCellSubgroup[cellKey] !== undefined ? activeCellSubgroup[cellKey] : null;
 
     const resolved: ManualResolvedPair = {
-      id: `manual-${index}-${Date.now()}`,
+      id: `manual-${cellKey}-${Date.now()}`,
       group_id: targetGroup,
       day_of_week: item.day_of_week,
       pair_number: item.pair_number,
@@ -304,11 +335,11 @@ export function ScheduleExcelModal({
     };
 
     setManuallyResolved((prev) => [...prev, resolved]);
-    setUnresolvedList((prev) => prev.filter((_, i) => i !== index));
+    setUnresolvedList((prev) => prev.filter((entry) => entry._key !== cellKey));
   }
 
-  function handleSkipCell(index: number): void {
-    setUnresolvedList((prev) => prev.filter((_, i) => i !== index));
+  function handleSkipCell(cellKey: string): void {
+    setUnresolvedList((prev) => prev.filter((entry) => entry._key !== cellKey));
   }
 
   function handleReset(): void {
@@ -340,14 +371,14 @@ export function ScheduleExcelModal({
         target_group_id: targetGroup,
       });
 
-      const failed: string[] = [];
-      for (const pair of manuallyResolved) {
-        try {
-          await api.createSchedulePair({ ...pair, group_id: targetGroup });
-        } catch {
-          failed.push(pair.subject);
-        }
-      }
+      const results = await Promise.allSettled(
+        manuallyResolved.map((pair) =>
+          api.createSchedulePair({ ...pair, group_id: targetGroup }),
+        ),
+      );
+      const failed = manuallyResolved
+        .filter((_, idx) => results[idx].status === "rejected")
+        .map((pair) => pair.subject);
 
       await onImportComplete();
       if (failed.length > 0) {
@@ -628,9 +659,7 @@ export function ScheduleExcelModal({
                 >
                   {PREVIEW_DAY_LABELS.map((label, index) => {
                     const dayName = WEEK_DAYS[index];
-                    const count = parseResult.lessons.filter((lesson) =>
-                      isSameDay(lesson.day_of_week, dayName),
-                    ).length;
+                    const count = previewDayCounts.get(dayName) ?? 0;
                     return (
                       <button
                         key={dayName}
@@ -739,9 +768,9 @@ export function ScheduleExcelModal({
                 </div>
 
                 <div style={{ display: "flex", flexDirection: "column", gap: "10px", maxHeight: "280px", overflowY: "auto" }}>
-                  {unresolvedList.map((item, idx) => (
+                  {unresolvedList.map((item) => (
                     <div
-                      key={`unresolved-${idx}-${item.raw_text}`}
+                      key={item._key}
                       style={{
                         padding: "12px",
                         border: "1px solid var(--border)",
@@ -766,17 +795,17 @@ export function ScheduleExcelModal({
                           type="text"
                           className="input-text"
                           placeholder="Название предмета"
-                          value={activeCellSubject[idx] !== undefined ? activeCellSubject[idx] : item.raw_text}
+                          value={activeCellSubject[item._key] !== undefined ? activeCellSubject[item._key] : item.raw_text}
                           onChange={(e) =>
-                            setActiveCellSubject((prev) => ({ ...prev, [idx]: e.target.value }))
+                            setActiveCellSubject((prev) => ({ ...prev, [item._key]: e.target.value }))
                           }
                           style={{ padding: "6px 10px", fontSize: "13px" }}
                         />
                         <select
                           className="input-select"
-                          value={activeCellParity[idx] || item.week_parity}
+                          value={activeCellParity[item._key] || item.week_parity}
                           onChange={(e) =>
-                            setActiveCellParity((prev) => ({ ...prev, [idx]: e.target.value }))
+                            setActiveCellParity((prev) => ({ ...prev, [item._key]: e.target.value }))
                           }
                           style={{ padding: "6px 10px", fontSize: "13px" }}
                         >
@@ -786,11 +815,11 @@ export function ScheduleExcelModal({
                         </select>
                         <select
                           className="input-select"
-                          value={activeCellSubgroup[idx] ?? "all"}
+                          value={activeCellSubgroup[item._key] ?? "all"}
                           onChange={(e) =>
                             setActiveCellSubgroup((prev) => ({
                               ...prev,
-                              [idx]: e.target.value === "all" ? null : Number(e.target.value),
+                              [item._key]: e.target.value === "all" ? null : Number(e.target.value),
                             }))
                           }
                           style={{ padding: "6px 10px", fontSize: "13px" }}
@@ -805,7 +834,7 @@ export function ScheduleExcelModal({
                         <button
                           type="button"
                           className="button button-secondary"
-                          onClick={() => handleSkipCell(idx)}
+                          onClick={() => handleSkipCell(item._key)}
                           style={{ padding: "4px 10px", fontSize: "12px" }}
                         >
                           Пропустить
@@ -813,7 +842,7 @@ export function ScheduleExcelModal({
                         <button
                           type="button"
                           className="button button-primary"
-                          onClick={() => handleResolveCell(idx)}
+                          onClick={() => handleResolveCell(item._key)}
                           style={{ padding: "4px 10px", fontSize: "12px" }}
                         >
                           <Check size={14} />

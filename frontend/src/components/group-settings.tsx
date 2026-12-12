@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { Modal } from "@/components/ui/modal";
+import { GroupSettingsSkeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { useUser } from "@/components/user-provider";
 import { api } from "@/lib/api";
@@ -24,11 +25,9 @@ export function GroupSettings(): React.JSX.Element | null {
   const [showConfirm, setShowConfirm] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [moderationChoice, setModerationChoice] = useState<boolean | null>(null);
   const [updatingModeration, setUpdatingModeration] = useState(false);
 
-  const requireModeration =
-    moderationChoice ?? user?.group_require_homework_moderation ?? true;
+  const requireModeration = user?.group_require_homework_moderation ?? true;
 
   async function handleToggleModeration(): Promise<void> {
     if (!user?.group_id || updatingModeration) return;
@@ -38,7 +37,7 @@ export function GroupSettings(): React.JSX.Element | null {
       await api.updateGroupSettings(user.group_id, {
         require_homework_moderation: nextVal,
       });
-      setModerationChoice(nextVal);
+      setUser({ ...user, group_require_homework_moderation: nextVal });
       showToast(
         nextVal
           ? "Модерация заданий от студентов включена"
@@ -71,7 +70,7 @@ export function GroupSettings(): React.JSX.Element | null {
   }
 
   if (loading) {
-    return null;
+    return <GroupSettingsSkeleton />;
   }
 
   const roleText = user?.role ? ROLE_LABELS[user.role] ?? user.role : "";

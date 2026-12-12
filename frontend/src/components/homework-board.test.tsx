@@ -147,8 +147,14 @@ describe("HomeworkBoard", () => {
     render(<HomeworkBoard />, { wrapper: UserProvider });
 
     await waitFor(() => {
-      expect(mockedApi.getHomeworks).toHaveBeenCalledWith();
-      expect(mockedApi.getWeekSchedule).toHaveBeenCalledWith();
+      expect(mockedApi.getHomeworks).toHaveBeenCalledWith(
+        undefined,
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+      expect(mockedApi.getWeekSchedule).toHaveBeenCalledWith(
+        {},
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
     });
 
     await act(async () => {
