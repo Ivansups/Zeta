@@ -49,7 +49,7 @@ export function AllGroupsCard({
         <h2 style={{ fontSize: "1.25rem", fontWeight: 700, margin: 0 }}>
           Все академические группы
         </h2>
-        <p style={{ color: "var(--color-muted)", fontSize: "0.875rem", marginTop: "0.25rem" }}>
+        <p style={{ color: "var(--muted)", fontSize: "0.875rem", marginTop: "0.25rem" }}>
           Управление группами платформы, выбор контекста и назначение старост.
         </p>
       </header>
@@ -73,10 +73,10 @@ export function AllGroupsCard({
               key={grp.id}
               data-testid={`group-row-${grp.id}`}
               style={{
-                border: isSelected ? "2px solid var(--color-primary)" : "1px solid var(--color-border)",
+                border: isSelected ? "2px solid var(--primary)" : "1px solid var(--border)",
                 borderRadius: "var(--radius-md)",
                 padding: "1rem",
-                backgroundColor: isSelected ? "var(--color-surface-hover)" : "var(--color-surface)",
+                backgroundColor: isSelected ? "var(--surface-hover)" : "var(--surface)",
                 display: "flex",
                 flexDirection: "column",
                 gap: "0.75rem",
@@ -92,8 +92,8 @@ export function AllGroupsCard({
                           marginLeft: "0.5rem",
                           fontSize: "0.75rem",
                           fontWeight: 600,
-                          backgroundColor: "var(--color-primary)",
-                          color: "#fff",
+                          backgroundColor: "var(--primary-soft)",
+                          color: "var(--primary)",
                           padding: "2px 8px",
                           borderRadius: "12px",
                         }}
@@ -102,7 +102,7 @@ export function AllGroupsCard({
                       </span>
                     ) : null}
                   </h3>
-                  <p style={{ margin: "2px 0 0", fontSize: "0.8rem", color: "var(--color-muted)" }}>
+                  <p style={{ margin: "2px 0 0", fontSize: "0.8rem", color: "var(--muted)" }}>
                     {[grp.faculty, grp.university].filter(Boolean).join(" · ") || "Факультет не указан"}
                   </p>
                 </div>
@@ -110,7 +110,7 @@ export function AllGroupsCard({
                 <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
                   <button
                     type="button"
-                    className="btn btn-secondary btn-sm"
+                    className="button button-secondary button-sm"
                     onClick={() => onSelectGroup(grp.id)}
                     aria-label={`Выбрать группу ${grp.name}`}
                   >
@@ -118,7 +118,7 @@ export function AllGroupsCard({
                   </button>
                   <button
                     type="button"
-                    className="btn btn-secondary btn-sm"
+                    className="button button-secondary button-sm"
                     onClick={() => {
                       setEditingGroupId(editingGroupId === grp.id ? null : grp.id);
                       setNewElderUserId("");
@@ -136,7 +136,7 @@ export function AllGroupsCard({
                   gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
                   gap: "0.5rem",
                   fontSize: "0.85rem",
-                  backgroundColor: "var(--color-background)",
+                  backgroundColor: "var(--surface-muted)",
                   padding: "0.5rem 0.75rem",
                   borderRadius: "var(--radius-sm)",
                 }}
@@ -163,12 +163,12 @@ export function AllGroupsCard({
                     alignItems: "center",
                     marginTop: "0.5rem",
                     paddingTop: "0.5rem",
-                    borderTop: "1px dashed var(--color-border)",
+                    borderTop: "1px dashed var(--border)",
                   }}
                 >
                   <input
                     type="text"
-                    className="input"
+                    className="input-text"
                     placeholder="UUID пользователя для назначения старостой"
                     value={newElderUserId}
                     onChange={(e) => setNewElderUserId(e.target.value)}
@@ -177,7 +177,7 @@ export function AllGroupsCard({
                   />
                   <button
                     type="button"
-                    className="btn btn-primary btn-sm"
+                    className="button button-primary button-sm"
                     disabled={submitting || !newElderUserId.trim()}
                     onClick={() => handleElderSubmit(grp.id)}
                   >
@@ -185,7 +185,7 @@ export function AllGroupsCard({
                   </button>
                   <button
                     type="button"
-                    className="btn btn-secondary btn-sm"
+                    className="button button-secondary button-sm"
                     onClick={() => setEditingGroupId(null)}
                   >
                     Отмена

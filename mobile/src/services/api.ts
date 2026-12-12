@@ -5,6 +5,7 @@ import {
   ApiUserResponse,
   DayOfWeek,
   HomeworkItem,
+  HomeworkPayload,
   Role,
   SchedulePair,
   Subgroup,
@@ -103,16 +104,20 @@ export function mapApiHomeworkToItem(hw: ApiHomeworkItem): HomeworkItem {
 
   return {
     id: hw.id,
-    groupId: hw.group_id,
+    groupId: hw.group_id || undefined,
     groupName: hw.group_name || undefined,
     pairId: hw.schedule_pair_id || undefined,
     schedulePairId: hw.schedule_pair_id || undefined,
     subject: hw.subject || "Задание",
     title: hw.title,
     description: hw.description,
-    deadline: hw.deadline,
+    deadline: hw.deadline || null,
     day,
     subgroup: (hw.subgroup as Subgroup) || undefined,
+    isPersonal: Boolean(hw.is_personal),
+    status: hw.status,
+    moderationComment: hw.moderation_comment ?? null,
+    isCompleted: hw.is_completed,
     createdById: hw.created_by_id || undefined,
     createdAt: hw.created_at,
     updatedAt: hw.updated_at,
@@ -198,6 +203,10 @@ export const api = {
     if (!response.ok) {
       const errBody = (await response.json().catch(() => null)) as { detail?: string } | null;
       throw new Error(errBody?.detail || `Ошибка сервера: ${response.status}`);
+    }
+
+    if (response.status === 204) {
+      return undefined as T;
     }
 
     return (await response.json()) as T;
@@ -306,5 +315,28 @@ export const api = {
     const list = await this.getHomeworks(subgroup);
     const daySet = new Set<DayOfWeek>(list.map((item) => item.day));
     return Array.from(daySet);
+  },
+
+  async createHomework(payload: HomeworkPayload): Promise<HomeworkItem> {
+    const hw = await this.request<ApiHomeworkItem>("/homework", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    return mapApiHomeworkToItem(hw);
+  },
+
+  async updateHomework(
+    id: string,
+    payload: HomeworkPayload,
+  ): Promise<HomeworkItem> {
+    const hw = await this.request<ApiHomeworkItem>(`/homework/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+    return mapApiHomeworkToItem(hw);
+  },
+
+  async deleteHomework(id: string): Promise<void> {
+    await this.request<void>(`/homework/${id}`, { method: "DELETE" });
   },
 };

@@ -33,6 +33,7 @@ select = ["E", "F", "I", "UP", "B", "ASYNC", "S", "SIM", "RUF"]
 "src/backend/schedule/**" = ["RUF001", "RUF002", "RUF003"]
 "src/backend/homework/**" = ["RUF001", "RUF002", "RUF003"]
 "src/backend/llm/**" = ["RUF001", "RUF002", "RUF003"]
+"src/backend/seed/**" = ["RUF001", "RUF002", "RUF003"]
 
 [tool.mypy]
 strict = true

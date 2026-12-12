@@ -114,7 +114,6 @@ function PairFormContent({
 
   async function handleDelete(): Promise<void> {
     if (!initialPair?.id || !onDelete) return;
-    if (!window.confirm("Удалить эту пару из расписания?")) return;
 
     setSaving(true);
     try {
@@ -162,20 +161,7 @@ function PairFormContent({
       }
     >
         {error ? (
-          <div
-            className="error-banner"
-            style={{
-              padding: "10px 14px",
-              background: "rgba(239, 68, 68, 0.1)",
-              color: "#dc2626",
-              borderRadius: "8px",
-              marginBottom: "16px",
-              fontSize: "14px",
-              display: "flex",
-              alignItems: "center",
-              gap: "8px",
-            }}
-          >
+          <div className="error-banner" role="alert">
             <AlertCircle size={16} />
             {error}
           </div>
@@ -237,10 +223,7 @@ function PairFormContent({
           </div>
 
           <div>
-            <span
-              className="field-label-text"
-              style={{ fontSize: "13px", fontWeight: 500, display: "block", marginBottom: "6px" }}
-            >
+            <span className="field-label-text">
               Чётность недели
             </span>
             <div className="segmented-control" role="group" aria-label="Чётность">
@@ -269,10 +252,7 @@ function PairFormContent({
           </div>
 
           <div>
-            <span
-              className="field-label-text"
-              style={{ fontSize: "13px", fontWeight: 500, display: "block", marginBottom: "6px" }}
-            >
+            <span className="field-label-text">
               Подгруппа
             </span>
             <div className="segmented-control" role="group" aria-label="Подгруппа">
@@ -301,10 +281,7 @@ function PairFormContent({
           </div>
 
           <div>
-            <span
-              className="field-label-text"
-              style={{ fontSize: "13px", fontWeight: 500, display: "block", marginBottom: "6px" }}
-            >
+            <span className="field-label-text">
               Тип занятия
             </span>
             <div className="segmented-control" role="group" aria-label="Тип занятия">

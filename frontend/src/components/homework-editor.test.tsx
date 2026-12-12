@@ -35,7 +35,9 @@ describe("HomeworkEditor", () => {
     await user.clear(dueDateInput);
 
     await user.click(screen.getByRole("button", { name: "Сохранить ДЗ" }));
-    expect(screen.getByText("Укажите дату сдачи")).toBeInTheDocument();
+    expect(
+      screen.getByText("Укажите дату сдачи или отметьте 'Без дедлайна'"),
+    ).toBeInTheDocument();
     expect(onSave).not.toHaveBeenCalled();
   });
 
@@ -45,8 +47,12 @@ describe("HomeworkEditor", () => {
 
     render(<HomeworkEditor open lessons={testLessons} onClose={jest.fn()} onSave={onSave} />);
 
-    await user.selectOptions(screen.getByLabelText("Пара"), "python-2026-10-15");
-    await user.selectOptions(screen.getByLabelText("Подгруппа"), "1");
+    await user.click(screen.getByRole("combobox", { name: "Пара" }));
+    await user.click(
+      screen.getByRole("option", { name: "Программирование на Python (Лабораторная)" }),
+    );
+    await user.click(screen.getByRole("combobox", { name: "Подгруппа" }));
+    await user.click(screen.getByRole("option", { name: "Подгруппа 1" }));
 
     const dueDateInput = screen.getByLabelText("Дата сдачи");
     await user.clear(dueDateInput);
@@ -64,6 +70,8 @@ describe("HomeworkEditor", () => {
       subgroup: 1,
       dueDate: "2026-10-22",
       description: "Решить задачи 12–18 из практикума",
+      isPersonal: false,
+      noDeadline: false,
     });
   });
 
@@ -108,6 +116,48 @@ describe("HomeworkEditor", () => {
       subgroup: "all",
       dueDate: "2026-10-23",
       description: "Обновлённое задание по дискретной математике",
+      isPersonal: false,
+      noDeadline: false,
+    });
+  });
+
+  it("preserves unbound lesson and subject when editing a group task without schedule_pair_id", async () => {
+    const user = userEvent.setup();
+    const onSave = jest.fn();
+
+    render(
+      <HomeworkEditor
+        open
+        lessons={testLessons}
+        initialData={{
+          id: "hw-unbound",
+          subject: "Линейная алгебра",
+          subgroup: "all",
+          dueDate: "2026-10-25",
+          description: "Решить СЛАУ",
+          isPersonal: false,
+        }}
+        onClose={jest.fn()}
+        onSave={onSave}
+      />,
+    );
+
+    expect(screen.getByRole("combobox", { name: "Пара" })).toHaveTextContent(
+      "Без привязки к паре",
+    );
+    expect(screen.getByLabelText("Предмет")).toHaveValue("Линейная алгебра");
+
+    await user.click(screen.getByRole("button", { name: "Сохранить изменения" }));
+
+    expect(onSave).toHaveBeenCalledWith({
+      id: "hw-unbound",
+      lessonId: "",
+      subject: "Линейная алгебра",
+      subgroup: "all",
+      dueDate: "2026-10-25",
+      description: "Решить СЛАУ",
+      isPersonal: false,
+      noDeadline: false,
     });
   });
 
@@ -160,7 +210,9 @@ describe("HomeworkEditor", () => {
       await screen.findByRole("heading", { name: "Предпросмотр черновика" }),
     ).toBeInTheDocument();
     expect(onParse).toHaveBeenCalledWith("по матану решить номера 12–18 к четвергу");
-    expect(screen.getByLabelText("Пара")).toHaveValue("math-2026-10-15");
+    expect(screen.getByRole("combobox", { name: "Пара" })).toHaveTextContent(
+      "Математический анализ (Лекция)",
+    );
     expect(screen.getByLabelText("Дата сдачи")).toHaveValue("2026-10-15");
     expect(screen.getByLabelText("Описание задания")).toHaveValue("решить номера 12–18");
   });
@@ -208,6 +260,41 @@ describe("HomeworkEditor", () => {
       subgroup: "all",
       dueDate: "2026-10-22",
       description: "решить номера 12–18 и повторить теорию",
+      isPersonal: false,
+      noDeadline: false,
+    });
+  });
+
+  it("submits a personal homework task without a deadline", async () => {
+    const user = userEvent.setup();
+    const onSave = jest.fn();
+
+    render(<HomeworkEditor open lessons={testLessons} onClose={jest.fn()} onSave={onSave} />);
+
+    const personalCheckbox = screen.getByLabelText("Личная задача (только для меня)");
+    await user.click(personalCheckbox);
+
+    expect(screen.getByRole("combobox", { name: "Пара" })).toBeDisabled();
+    expect(screen.getByText("Личная задача не привязывается к паре")).toBeInTheDocument();
+
+    const noDeadlineCheckbox = screen.getByLabelText("Без дедлайна");
+    await user.click(noDeadlineCheckbox);
+
+    await user.type(
+      screen.getByLabelText("Описание задания"),
+      "Прочитать книгу по алгоритмам",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Сохранить ДЗ" }));
+
+    expect(onSave).toHaveBeenCalledWith({
+      lessonId: "",
+      subject: "Математический анализ",
+      subgroup: "all",
+      dueDate: null,
+      description: "Прочитать книгу по алгоритмам",
+      isPersonal: true,
+      noDeadline: true,
     });
   });
 
@@ -235,7 +322,7 @@ describe("HomeworkEditor", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("requires a second click to delete an existing homework", async () => {
+  it("deletes an existing homework immediately", async () => {
     const user = userEvent.setup();
     const onDelete = jest.fn().mockResolvedValue(undefined);
 
@@ -257,9 +344,6 @@ describe("HomeworkEditor", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "Удалить" }));
-    expect(onDelete).not.toHaveBeenCalled();
-
-    await user.click(screen.getByRole("button", { name: "Удалить безвозвратно" }));
     expect(onDelete).toHaveBeenCalledWith("hw-math");
   });
 
@@ -277,5 +361,73 @@ describe("HomeworkEditor", () => {
 
     expect(await screen.findByText("Нет прав на сохранение")).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("closes only the Select listbox on Escape without closing the modal", async () => {
+    const user = userEvent.setup();
+    const onClose = jest.fn();
+
+    render(
+      <HomeworkEditor open lessons={testLessons} onClose={onClose} onSave={jest.fn()} />,
+    );
+
+    await user.click(screen.getByRole("combobox", { name: "Пара" }));
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("disables the parse button while assistant parsing is pending", async () => {
+    const user = userEvent.setup();
+    let resolveParse: ((value: {
+      subject: string;
+      description: string;
+      deadline: string;
+      subgroup: null;
+    }) => void) | undefined;
+    const onParse = jest.fn(
+      () =>
+        new Promise<{
+          subject: string;
+          description: string;
+          deadline: string;
+          subgroup: null;
+        }>((resolve) => {
+          resolveParse = resolve;
+        }),
+    );
+
+    render(
+      <HomeworkEditor
+        open
+        lessons={testLessons}
+        initialMode="assistant"
+        onClose={jest.fn()}
+        onSave={jest.fn()}
+        onParse={onParse}
+      />,
+    );
+
+    await user.type(
+      screen.getByLabelText("Текст для разбора"),
+      "по матану решить номера 12–18",
+    );
+    const parseButton = screen.getByRole("button", { name: /Разобрать текст/i });
+    await user.click(parseButton);
+
+    expect(parseButton).toBeDisabled();
+    expect(onParse).toHaveBeenCalledTimes(1);
+
+    resolveParse?.({
+      subject: "Математический анализ",
+      description: "решить номера 12–18",
+      deadline: "2026-10-15T23:59:00Z",
+      subgroup: null,
+    });
+    expect(
+      await screen.findByRole("heading", { name: "Предпросмотр черновика" }),
+    ).toBeInTheDocument();
   });
 });

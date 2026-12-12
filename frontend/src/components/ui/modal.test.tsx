@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 
 import { Modal } from "./modal";
 
@@ -73,5 +74,51 @@ describe("Modal", () => {
 
     await user.keyboard("{Escape}");
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it("moves focus into the dialog and restores it after closing", async () => {
+    const user = userEvent.setup();
+
+    function Harness(): React.JSX.Element {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Открыть
+          </button>
+          <Modal open={open} onClose={() => setOpen(false)} title="Пара">
+            <button type="button">Внутри</button>
+          </Modal>
+        </>
+      );
+    }
+
+    render(<Harness />);
+    const trigger = screen.getByRole("button", { name: "Открыть" });
+    await user.click(trigger);
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.querySelector(".modal-sheet")).toHaveFocus();
+
+    await user.keyboard("{Escape}");
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it("keeps Tab focus inside the dialog", async () => {
+    const user = userEvent.setup();
+    render(
+      <Modal open onClose={onClose} title="Пара">
+        <button type="button">Первый</button>
+        <button type="button">Второй</button>
+      </Modal>,
+    );
+
+    await user.tab({ shift: true });
+    expect(screen.getByRole("button", { name: "Второй" })).toHaveFocus();
+
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Закрыть" })).toHaveFocus();
   });
 });

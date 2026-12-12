@@ -1,10 +1,11 @@
 "use client";
 
 import { AlertCircle, Check, CheckCircle2, FileSpreadsheet, Loader2, Upload } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   api,
+  type ApiGroupAdminSummary,
   type ApiScheduleInspection,
   type ApiSchedulePairCreate,
   type ApiScheduleParseResult,
@@ -18,11 +19,14 @@ export type ScheduleExcelModalProps = {
   open: boolean;
   groupId?: string;
   groupName?: string;
+  canPickGroup?: boolean;
   onClose: () => void;
   onImportComplete: () => Promise<void>;
 };
 
 type ManualResolvedPair = ApiSchedulePairCreate & { id: string };
+
+type GroupOption = Pick<ApiGroupAdminSummary, "id" | "name">;
 
 type Selection = {
   sheet: string;
@@ -32,6 +36,30 @@ type Selection = {
 
 function normalizeName(name: string): string {
   return name.split(/\s+/).filter(Boolean).join(" ");
+}
+
+function fileHasGroup(inspection: ApiScheduleInspection, name: string): boolean {
+  const wanted = normalizeName(name);
+  return inspection.sheets.some((sheet) =>
+    sheet.groups.some((group) => normalizeName(group.name) === wanted),
+  );
+}
+
+function fileGroupNotice(
+  inspection: ApiScheduleInspection,
+  selection: Selection,
+  groupName?: string,
+): string {
+  if (!groupName) {
+    return `Группа не задана — выбрана «${selection.group}», проверьте выбор.`;
+  }
+  if (normalizeName(selection.group) === normalizeName(groupName)) {
+    return "";
+  }
+  if (fileHasGroup(inspection, groupName)) {
+    return `Группы «${groupName}» нет на выбранном листе — выбрана «${selection.group}».`;
+  }
+  return `Группы «${groupName}» нет в файле — выбрана «${selection.group}», проверьте выбор.`;
 }
 
 function pickDefaultSelection(
@@ -62,6 +90,7 @@ export function ScheduleExcelModal({
   open,
   groupId,
   groupName,
+  canPickGroup = false,
   onClose,
   onImportComplete,
 }: ScheduleExcelModalProps): React.JSX.Element | null {
@@ -78,11 +107,60 @@ export function ScheduleExcelModal({
   const [activeCellSubject, setActiveCellSubject] = useState<Record<number, string>>({});
   const [activeCellParity, setActiveCellParity] = useState<Record<number, string>>({});
   const [activeCellSubgroup, setActiveCellSubgroup] = useState<Record<number, number | null>>({});
+  const [targetGroupId, setTargetGroupId] = useState("");
+  const [loadedGroups, setLoadedGroups] = useState<GroupOption[]>([]);
+  const [fileNotice, setFileNotice] = useState("");
+
+  useEffect(() => {
+    if (!open || (!canPickGroup && groupId)) {
+      return;
+    }
+    let cancelled = false;
+    api
+      .listAdminGroups()
+      .then((groups) => {
+        if (!cancelled) {
+          setLoadedGroups(groups.map((group) => ({ id: group.id, name: group.name })));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setError("Не удалось загрузить список групп");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, groupId, canPickGroup]);
 
   if (!open) {
     return null;
   }
 
+  function handleClose(): void {
+    setSelectedFile(null);
+    setInspection(null);
+    setSelection(null);
+    resetParsedState();
+    setError("");
+    setFileNotice("");
+    setTargetGroupId("");
+    onClose();
+  }
+
+  const ownGroupName =
+    loadedGroups.find((group) => group.id === groupId)?.name ||
+    groupName ||
+    "Моя группа";
+  const targetOptions: GroupOption[] = groupId
+    ? [
+        { id: groupId, name: ownGroupName },
+        ...loadedGroups.filter((group) => group.id !== groupId),
+      ]
+    : loadedGroups;
+  const targetGroup = targetGroupId || groupId || targetOptions[0]?.id || "";
+  const activeGroupName =
+    targetOptions.find((group) => group.id === targetGroup)?.name ?? groupName;
   const sheet = inspection?.sheets.find((item) => item.name === selection?.sheet);
   const courses = [
     ...new Set((sheet?.groups ?? []).map((group) => group.course)),
@@ -117,6 +195,7 @@ export function ScheduleExcelModal({
 
     setSelectedFile(file);
     setError("");
+    setFileNotice("");
     setInspection(null);
     setSelection(null);
     resetParsedState();
@@ -124,7 +203,7 @@ export function ScheduleExcelModal({
 
     try {
       const result = await api.inspectScheduleWorkbook(file);
-      const picked = pickDefaultSelection(result, groupName);
+      const picked = pickDefaultSelection(result, activeGroupName);
       if (!picked) {
         setError("В файле не найдены листы расписания с группами");
         setSelectedFile(null);
@@ -132,6 +211,7 @@ export function ScheduleExcelModal({
       }
       setInspection(result);
       setSelection(picked);
+      setFileNotice(fileGroupNotice(result, picked, activeGroupName));
     } catch (err: unknown) {
       setError(
         err instanceof Error ? err.message : "Не удалось прочитать шапку файла",
@@ -163,6 +243,10 @@ export function ScheduleExcelModal({
   function handleResolveCell(index: number): void {
     const item = unresolvedList[index];
     if (!item) return;
+    if (!targetGroup) {
+      setError("Не выбрана учебная группа для сохранения расписания");
+      return;
+    }
 
     const subject = (activeCellSubject[index] || item.raw_text).trim();
     if (!subject) return;
@@ -172,7 +256,7 @@ export function ScheduleExcelModal({
 
     const resolved: ManualResolvedPair = {
       id: `manual-${index}-${Date.now()}`,
-      group_id: groupId,
+      group_id: targetGroup,
       day_of_week: item.day_of_week,
       pair_number: item.pair_number,
       start_time: item.start_time,
@@ -195,26 +279,46 @@ export function ScheduleExcelModal({
     setSelectedFile(null);
     setInspection(null);
     setSelection(null);
+    setError("");
+    setFileNotice("");
     resetParsedState();
   }
 
   async function handleFinalImport(): Promise<void> {
     if (!selectedFile) return;
+    if (!scope) {
+      setError("Выберите группу в файле");
+      return;
+    }
+    if (!targetGroup) {
+      setError("Не выбрана учебная группа для сохранения расписания");
+      return;
+    }
 
     setSaving(true);
     setError("");
 
     try {
-      await api.importScheduleWorkbook(selectedFile, scope ?? undefined);
+      await api.importScheduleWorkbook(selectedFile, {
+        ...scope,
+        target_group_id: targetGroup,
+      });
 
-      if (manuallyResolved.length > 0) {
-        for (const pair of manuallyResolved) {
-          await api.createSchedulePair(pair).catch(() => null);
+      const failed: string[] = [];
+      for (const pair of manuallyResolved) {
+        try {
+          await api.createSchedulePair({ ...pair, group_id: targetGroup });
+        } catch {
+          failed.push(pair.subject);
         }
       }
 
       await onImportComplete();
-      onClose();
+      if (failed.length > 0) {
+        setError(`Расписание сохранено, но не удалось добавить пары: ${failed.join(", ")}`);
+        return;
+      }
+      handleClose();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Не удалось импортировать расписание");
     } finally {
@@ -225,18 +329,25 @@ export function ScheduleExcelModal({
   return (
     <Modal
       open
-      onClose={onClose}
+      onClose={handleClose}
       eyebrow="Импорт расписания"
       title="Загрузка из Excel (.xlsx)"
       maxWidth="680px"
     >
         {error ? (
+          <div className="error-banner" role="alert">
+            <AlertCircle size={16} />
+            {error}
+          </div>
+        ) : null}
+
+        {fileNotice ? (
           <div
-            className="error-banner"
+            role="status"
             style={{
               padding: "10px 14px",
-              background: "rgba(239, 68, 68, 0.1)",
-              color: "#dc2626",
+              background: "rgba(234, 179, 8, 0.12)",
+              color: "#a16207",
               borderRadius: "8px",
               marginBottom: "16px",
               fontSize: "14px",
@@ -246,14 +357,44 @@ export function ScheduleExcelModal({
             }}
           >
             <AlertCircle size={16} />
-            {error}
+            {fileNotice}
           </div>
+        ) : null}
+
+        {targetOptions.length > 0 ? (
+          <label
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: "6px",
+              marginBottom: "16px",
+            }}
+          >
+            <span style={{ fontSize: "13px", fontWeight: 500 }}>Группа платформы</span>
+            <select
+              className="input-select"
+              value={targetGroup}
+              onChange={(e) => {
+                setTargetGroupId(e.target.value);
+                setError("");
+              }}
+            >
+              {targetGroup && !targetOptions.some((group) => group.id === targetGroup) ? (
+                <option value={targetGroup}>— выберите группу —</option>
+              ) : null}
+              {targetOptions.map((group) => (
+                <option key={group.id} value={group.id}>
+                  {group.name}
+                </option>
+              ))}
+            </select>
+          </label>
         ) : null}
 
         {!parseResult && !parsing && !inspecting && !inspection ? (
           <div
             style={{
-              border: "2px dashed var(--border-color, #e2e8f0)",
+              border: "2px dashed var(--border)",
               borderRadius: "12px",
               padding: "32px 20px",
               textAlign: "center",
@@ -261,15 +402,15 @@ export function ScheduleExcelModal({
               flexDirection: "column",
               alignItems: "center",
               gap: "12px",
-              background: "var(--card-bg, #ffffff)",
+              background: "var(--surface)",
             }}
           >
-            <FileSpreadsheet size={40} strokeWidth={1.5} color="var(--primary, #3b82f6)" />
+            <FileSpreadsheet size={40} strokeWidth={1.5} color="var(--primary)" />
             <div>
               <p style={{ fontWeight: 600, marginBottom: "4px" }}>
                 Выберите файл расписания в формате Excel
               </p>
-              <p style={{ fontSize: "13px", color: "var(--muted, #64748b)" }}>
+              <p style={{ fontSize: "13px", color: "var(--muted)" }}>
                 Поддерживаются факультетские таблицы со сложной сеткой (числитель/знаменатель, подгруппы)
               </p>
             </div>
@@ -294,10 +435,10 @@ export function ScheduleExcelModal({
             <Loader2
               size={36}
               className="animate-spin"
-              style={{ margin: "0 auto 12px", color: "var(--primary, #3b82f6)" }}
+              style={{ margin: "0 auto 12px", color: "var(--primary)" }}
             />
             <p style={{ fontWeight: 500 }}>Читаем шапку файла…</p>
-            <p style={{ fontSize: "13px", color: "var(--muted, #64748b)" }}>
+            <p style={{ fontSize: "13px", color: "var(--muted)" }}>
               Ищем листы, курсы и группы
             </p>
           </div>
@@ -305,7 +446,7 @@ export function ScheduleExcelModal({
 
         {inspection && selection && !parseResult && !parsing ? (
           <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-            <p style={{ fontSize: "13px", color: "var(--muted, #64748b)" }}>
+            <p style={{ fontSize: "13px", color: "var(--muted)" }}>
               Выберите лист, курс и группу — парсер обработает только её колонки.
             </p>
             <label style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
@@ -318,6 +459,8 @@ export function ScheduleExcelModal({
                     (item) => item.name === e.target.value,
                   );
                   const first = next?.groups[0];
+                  setFileNotice("");
+                  setError("");
                   setSelection(
                     next && first
                       ? { sheet: next.name, course: first.course, group: first.name }
@@ -343,6 +486,8 @@ export function ScheduleExcelModal({
                     (group) => group.course === nextCourse,
                   );
                   if (first) {
+                    setFileNotice("");
+                    setError("");
                     setSelection({ ...selection, course: nextCourse, group: first.name });
                   }
                 }}
@@ -359,9 +504,11 @@ export function ScheduleExcelModal({
               <select
                 className="input-select"
                 value={selection.group}
-                onChange={(e) =>
-                  setSelection({ ...selection, group: e.target.value })
-                }
+                onChange={(e) => {
+                  setFileNotice("");
+                  setError("");
+                  setSelection({ ...selection, group: e.target.value });
+                }}
               >
                 {groups.map((item) => (
                   <option key={item.name} value={item.name}>
@@ -395,10 +542,10 @@ export function ScheduleExcelModal({
             <Loader2
               size={36}
               className="animate-spin"
-              style={{ margin: "0 auto 12px", color: "var(--primary, #3b82f6)" }}
+              style={{ margin: "0 auto 12px", color: "var(--primary)" }}
             />
             <p style={{ fontWeight: 500 }}>Анализируем сетку расписания и ячейки…</p>
-            <p style={{ fontSize: "13px", color: "var(--muted, #64748b)" }}>
+            <p style={{ fontSize: "13px", color: "var(--muted)" }}>
               Распознаём предметы, преподавателей и аудитории
             </p>
           </div>
@@ -411,26 +558,26 @@ export function ScheduleExcelModal({
                 display: "grid",
                 gridTemplateColumns: "1fr 1fr 1fr",
                 gap: "12px",
-                background: "var(--surface-color, #f8fafc)",
+                background: "var(--surface-muted)",
                 padding: "16px",
                 borderRadius: "12px",
               }}
             >
               <div>
-                <p style={{ fontSize: "12px", color: "var(--muted, #64748b)" }}>Распознано пар</p>
-                <strong style={{ fontSize: "20px", color: "#16a34a" }}>
+                <p style={{ fontSize: "12px", color: "var(--muted)" }}>Распознано пар</p>
+                <strong style={{ fontSize: "20px", color: "var(--accent-green)" }}>
                   {parseResult.lessons.length}
                 </strong>
               </div>
               <div>
-                <p style={{ fontSize: "12px", color: "var(--muted, #64748b)" }}>Спорных ячеек</p>
-                <strong style={{ fontSize: "20px", color: unresolvedList.length > 0 ? "#eab308" : "inherit" }}>
+                <p style={{ fontSize: "12px", color: "var(--muted)" }}>Спорных ячеек</p>
+                <strong style={{ fontSize: "20px", color: unresolvedList.length > 0 ? "var(--accent-amber)" : "inherit" }}>
                   {unresolvedList.length}
                 </strong>
               </div>
               <div>
-                <p style={{ fontSize: "12px", color: "var(--muted, #64748b)" }}>Доразмечено вручную</p>
-                <strong style={{ fontSize: "20px", color: "#2563eb" }}>
+                <p style={{ fontSize: "12px", color: "var(--muted)" }}>Доразмечено вручную</p>
+                <strong style={{ fontSize: "20px", color: "var(--primary)" }}>
                   {manuallyResolved.length}
                 </strong>
               </div>
@@ -440,10 +587,10 @@ export function ScheduleExcelModal({
               <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                   <h3 style={{ fontSize: "15px", fontWeight: 600, display: "flex", alignItems: "center", gap: "6px" }}>
-                    <AlertCircle size={16} color="#eab308" />
+                    <AlertCircle size={16} color="var(--accent-amber)" />
                     Спорные / нераспознанные ячейки ({unresolvedList.length})
                   </h3>
-                  <span style={{ fontSize: "12px", color: "var(--muted, #64748b)" }}>
+                  <span style={{ fontSize: "12px", color: "var(--muted)" }}>
                     Выберите предмет и параметры или пропустите
                   </span>
                 </div>
@@ -454,20 +601,20 @@ export function ScheduleExcelModal({
                       key={`unresolved-${idx}-${item.raw_text}`}
                       style={{
                         padding: "12px",
-                        border: "1px solid var(--border-color, #e2e8f0)",
+                        border: "1px solid var(--border)",
                         borderRadius: "8px",
-                        background: "var(--card-bg, #ffffff)",
+                        background: "var(--surface)",
                       }}
                     >
                       <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" }}>
-                        <span style={{ fontSize: "12px", fontWeight: 600, color: "var(--primary, #3b82f6)" }}>
+                        <span style={{ fontSize: "12px", fontWeight: 600, color: "var(--primary)" }}>
                           {item.day_of_week}, пара {item.pair_number} ({item.start_time}–{item.end_time})
                         </span>
-                        <span style={{ fontSize: "12px", color: "var(--muted, #64748b)" }}>
+                        <span style={{ fontSize: "12px", color: "var(--muted)" }}>
                           Группа: {item.group}
                         </span>
                       </div>
-                      <p style={{ fontSize: "13px", background: "var(--surface-color, #f1f5f9)", padding: "6px 10px", borderRadius: "6px", marginBottom: "10px", fontStyle: "italic" }}>
+                      <p style={{ fontSize: "13px", background: "var(--surface-muted)", padding: "6px 10px", borderRadius: "6px", marginBottom: "10px", fontStyle: "italic" }}>
                         Исходный текст: «{item.raw_text}»
                       </p>
 
@@ -541,8 +688,8 @@ export function ScheduleExcelModal({
                   alignItems: "center",
                   gap: "8px",
                   padding: "12px",
-                  background: "rgba(34, 197, 94, 0.1)",
-                  color: "#16a34a",
+                  background: "var(--accent-green-soft)",
+                  color: "var(--accent-green)",
                   borderRadius: "8px",
                   fontSize: "14px",
                 }}
@@ -566,7 +713,7 @@ export function ScheduleExcelModal({
                 <button
                   type="button"
                   className="button button-secondary"
-                  onClick={onClose}
+                  onClick={handleClose}
                   disabled={saving}
                 >
                   Отмена

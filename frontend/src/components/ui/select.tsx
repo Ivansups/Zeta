@@ -69,6 +69,7 @@ export function Select({
     switch (event.key) {
       case "Escape":
         event.preventDefault();
+        event.stopPropagation();
         setOpen(false);
         break;
       case "ArrowDown":

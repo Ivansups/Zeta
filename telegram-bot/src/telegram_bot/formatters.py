@@ -8,10 +8,24 @@ from telegram_bot.api_models import (
     ConfirmedHomework,
     HomeworkDraft,
     HomeworkItem,
+    SchedulePair,
 )
 
 DATE_FORMAT = "%d.%m.%Y"
 DATETIME_FORMAT = "%d.%m.%Y %H:%M"
+WEEK_DAYS = (
+    "Понедельник",
+    "Вторник",
+    "Среда",
+    "Четверг",
+    "Пятница",
+    "Суббота",
+)
+WEEK_PARITY_LABELS = {
+    "both": "каждая неделя",
+    "numerator": "числитель",
+    "denominator": "знаменатель",
+}
 
 
 def _format_deadline(draft: HomeworkDraft | ConfirmedHomework) -> str | None:
@@ -83,4 +97,51 @@ def format_ask_response(response: AskResponse) -> str:
     if undated:
         lines.append("<b>Без даты</b>")
         lines.extend(_format_item(item) for item in undated)
+    return "\n".join(lines)
+
+
+def _format_pair(pair: SchedulePair) -> str:
+    subject = html.escape(pair.subject)
+    details = [f"{pair.start_time}–{pair.end_time}"]  # noqa: RUF001
+    if pair.teacher:
+        details.append(html.escape(pair.teacher))
+    if pair.room:
+        details.append(f"ауд. {html.escape(pair.room)}")
+    if pair.is_online:
+        details.append("онлайн")
+    parity = WEEK_PARITY_LABELS.get(pair.week_parity, pair.week_parity)
+    line = f"{pair.pair_number}. <b>{subject}</b> ({', '.join(details)}) — {parity}"
+    if pair.subgroup is not None:
+        line += f", подгруппа {pair.subgroup}"
+    return line
+
+
+def format_week_schedule(pairs: list[SchedulePair], subgroup_known: bool = True) -> str:
+    """Render a weekly schedule grouped by day.
+
+    Both week parities are shown with explicit labels: the bot has no source of
+    the current week parity yet.
+    TODO(backend): expose the current week parity so this can be filtered.
+    """
+    if not pairs:
+        return "📅 На эту неделю пар нет."  # noqa: RUF001
+
+    by_day: dict[str, list[SchedulePair]] = {}
+    for pair in pairs:
+        by_day.setdefault(pair.day_of_week, []).append(pair)
+
+    ordered_days = [d for d in WEEK_DAYS if d in by_day]
+    ordered_days.extend(d for d in by_day if d not in WEEK_DAYS)
+
+    lines = ["📅 <b>Расписание на неделю</b>"]
+    if not subgroup_known:
+        lines.append(
+            "⚠️ Подгруппа не указана: показаны пары обеих подгрупп. "
+            "Укажи подгруппу в веб-кабинете."
+        )
+    for day in ordered_days:
+        lines.append("")
+        lines.append(f"<b>{html.escape(day)}</b>")
+        day_pairs = sorted(by_day[day], key=lambda p: (p.pair_number, p.subgroup or 0))
+        lines.extend(_format_pair(p) for p in day_pairs)
     return "\n".join(lines)

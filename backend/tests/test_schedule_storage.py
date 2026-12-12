@@ -1,10 +1,12 @@
 """Unit tests for ScheduleStorageService (saving, idempotency, subgroup filtering)."""
 
+from datetime import UTC, datetime
+
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.auth.models import Group
+from backend.auth.models import Group, RoleEnum, User
 from backend.schedule.db_models import SchedulePair
 from backend.schedule.models import LessonType, ParsedLesson, WeekParity
 from backend.schedule.service import ScheduleStorageService
@@ -96,45 +98,49 @@ def _sample_lessons(group: str = "БПИ-211") -> list[ParsedLesson]:
 
 
 @pytest.mark.asyncio
-async def test_save_parsed_schedule_creates_group_and_pairs(
+async def test_replace_group_schedule_writes_to_target_group(
     db_session: AsyncSession,
 ) -> None:
-    """Parsed lessons are saved transactionally and create the group."""
-    service = ScheduleStorageService(session=db_session)
-    lessons = _sample_lessons(group="БПИ-211")
+    """Parsed lessons go to the explicit target group, header label ignored."""
+    group = Group(name="ИБ 11", faculty="ФКН", university="ВГУ")
+    db_session.add(group)
+    await db_session.flush()
 
-    stats = await service.save_parsed_schedule(lessons)
+    service = ScheduleStorageService(session=db_session)
+    lessons = _sample_lessons(group="11 группа")
+
+    stats = await service.replace_group_schedule(lessons, group=group)
     assert stats["groups_processed"] == 1
     assert stats["pairs_saved"] == 4
 
-    # Verify group was created
-    stmt = select(Group).where(Group.name == "БПИ-211")
-    res = await db_session.execute(stmt)
-    group = res.scalar_one_or_none()
-    assert group is not None
-    assert group.name == "БПИ-211"
-
-    # Verify pairs in DB
     pairs_stmt = select(SchedulePair).where(SchedulePair.group_id == group.id)
-    pairs_res = await db_session.execute(pairs_stmt)
-    pairs = list(pairs_res.scalars().all())
+    pairs = list((await db_session.execute(pairs_stmt)).scalars().all())
     assert len(pairs) == 4
+
+    header_group = (
+        await db_session.execute(select(Group).where(Group.name == "11 группа"))
+    ).scalar_one_or_none()
+    assert header_group is None
 
 
 @pytest.mark.asyncio
-async def test_save_parsed_schedule_is_idempotent(
+async def test_replace_group_schedule_is_idempotent(
     db_session: AsyncSession,
 ) -> None:
     """Repeated save of the same schedule does not duplicate pairs."""
+    group = Group(name="ИБ 11", faculty="ФКН", university="ВГУ")
+    db_session.add(group)
+    await db_session.flush()
+
     service = ScheduleStorageService(session=db_session)
     lessons = _sample_lessons(group="БПИ-211")
 
     # Run 1
-    stats1 = await service.save_parsed_schedule(lessons)
+    stats1 = await service.replace_group_schedule(lessons, group=group)
     assert stats1["pairs_saved"] == 4
 
     # Run 2
-    stats2 = await service.save_parsed_schedule(lessons)
+    stats2 = await service.replace_group_schedule(lessons, group=group)
     assert stats2["pairs_saved"] == 4
 
     # Total in DB must remain 4
@@ -145,13 +151,62 @@ async def test_save_parsed_schedule_is_idempotent(
 
 
 @pytest.mark.asyncio
+async def test_replace_group_schedule_keeps_pairs_on_empty_parse(
+    db_session: AsyncSession,
+) -> None:
+    """An empty parse must not wipe the existing timetable."""
+    group = Group(name="ИБ 11", faculty="ФКН", university="ВГУ")
+    db_session.add(group)
+    await db_session.flush()
+
+    service = ScheduleStorageService(session=db_session)
+    await service.replace_group_schedule(_sample_lessons(group="БПИ-211"), group=group)
+
+    stats = await service.replace_group_schedule([], group=group)
+
+    assert stats == {"groups_processed": 0, "pairs_saved": 0}
+    pairs = (await db_session.execute(select(SchedulePair))).scalars().all()
+    assert len(pairs) == 4
+
+
+@pytest.mark.asyncio
+async def test_replace_group_schedule_rejects_group_deleted_after_resolve(
+    db_session: AsyncSession,
+) -> None:
+    """A group soft-deleted while the file was parsing is rejected, not written."""
+    group = Group(name="ИБ 11", faculty="ФКН", university="ВГУ")
+    db_session.add(group)
+    await db_session.flush()
+
+    service = ScheduleStorageService(session=db_session)
+    resolved = await service.resolve_import_target(
+        group.id,
+        User(telegram_id=9110, role=RoleEnum.ADMIN.value, token_version=1),
+    )
+    group.deleted_at = datetime.now(UTC)
+    await db_session.commit()
+
+    with pytest.raises(LookupError):
+        await service.replace_group_schedule(
+            _sample_lessons(group="БПИ-211"), group=resolved
+        )
+
+    pairs = (await db_session.execute(select(SchedulePair))).scalars().all()
+    assert pairs == []
+
+
+@pytest.mark.asyncio
 async def test_subgroup_filtering_returns_common_and_specific_pairs(
     db_session: AsyncSession,
 ) -> None:
     """Student of subgroup 1 sees common lecture + subgroup 1 lab."""
+    group = Group(name="БПИ-211", faculty="ФКН", university="ВГУ")
+    db_session.add(group)
+    await db_session.flush()
+
     service = ScheduleStorageService(session=db_session)
     lessons = _sample_lessons(group="БПИ-211")
-    await service.save_parsed_schedule(lessons)
+    await service.replace_group_schedule(lessons, group=group)
 
     # Subgroup 1 query for Monday
     sg1_pairs = await service.get_day_schedule(
@@ -189,9 +244,13 @@ async def test_week_schedule_retrieves_all_days(
     db_session: AsyncSession,
 ) -> None:
     """Weekly schedule returns all days ordered by pair number."""
+    group = Group(name="БПИ-211", faculty="ФКН", university="ВГУ")
+    db_session.add(group)
+    await db_session.flush()
+
     service = ScheduleStorageService(session=db_session)
     lessons = _sample_lessons(group="БПИ-211")
-    await service.save_parsed_schedule(lessons)
+    await service.replace_group_schedule(lessons, group=group)
 
     week = await service.get_week_schedule(group_name="БПИ-211")
     assert len(week) == 4

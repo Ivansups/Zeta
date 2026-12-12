@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Zeta">
+  <rect width="512" height="512" rx="112" fill="#ffffff" />
+  <rect x="4" y="4" width="504" height="504" rx="108" fill="none" stroke="#e2e4e8" stroke-width="8" />
+  <g fill="#0f1115">
+    <path d="M256 126 428 208 256 290 84 208Z" />
+    <path d="M152 236v74c0 41 47 74 104 74s104-33 104-74v-74Z" />
+    <circle cx="428" cy="336" r="18" />
+  </g>
+  <path d="M428 208v112" stroke="#0f1115" stroke-width="20" stroke-linecap="round" />
+</svg>

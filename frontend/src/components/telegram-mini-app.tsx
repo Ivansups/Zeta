@@ -103,9 +103,15 @@ const DEFAULT_DAY_INDEX = Math.max(
   miniAppDays.findIndex((day) => day.active),
 );
 
+function isApprovedGroupHomework(hw: ApiHomework): boolean {
+  return !hw.is_personal && (!hw.status || hw.status === "approved");
+}
+
 function mapApiPairToLesson(pair: ApiSchedulePair, homeworks: ApiHomework[]): Lesson {
   // Never guess by subject: a task without a pair is shown separately.
-  const matchingHw = homeworks.find((hw) => hw.schedule_pair_id === pair.id);
+  const matchingHw = homeworks.find(
+    (hw) => isApprovedGroupHomework(hw) && hw.schedule_pair_id === pair.id,
+  );
 
   const kindMap: Record<string, "Лекция" | "Практика" | "Лабораторная"> = {
     "лек": "Лекция",
@@ -138,7 +144,7 @@ function mapApiPairToLesson(pair: ApiSchedulePair, homeworks: ApiHomework[]): Le
       ? {
           id: matchingHw.id,
           description: matchingHw.description,
-          dueDate: matchingHw.deadline.slice(0, 10),
+          dueDate: matchingHw.deadline ? matchingHw.deadline.slice(0, 10) : "",
           subgroup: (matchingHw.subgroup as Subgroup) || "all",
         }
       : undefined,
@@ -174,7 +180,12 @@ export function TelegramMiniApp(): React.JSX.Element {
         const pairIds = new Set(pairs.map((pair) => pair.id));
         const boundIds = new Set(
           homeworks
-            .filter((hw) => hw.schedule_pair_id && pairIds.has(hw.schedule_pair_id))
+            .filter(
+              (hw) =>
+                isApprovedGroupHomework(hw) &&
+                hw.schedule_pair_id &&
+                pairIds.has(hw.schedule_pair_id),
+            )
             .map((hw) => hw.id),
         );
 
@@ -521,7 +532,26 @@ export function TelegramMiniApp(): React.JSX.Element {
               {unboundHomeworks.map((homework) => (
                 <article key={homework.id} className="lesson-card">
                   <h3>{homework.title}</h3>
+                  <div className="homework-badge-row">
+                    {homework.is_personal ? (
+                      <span className="homework-badge homework-badge-personal">Личное</span>
+                    ) : null}
+                    {homework.status === "pending_approval" ? (
+                      <span className="homework-badge homework-badge-pending">На модерации</span>
+                    ) : null}
+                    {homework.status === "rejected" ? (
+                      <span className="homework-badge homework-badge-rejected">Отклонено</span>
+                    ) : null}
+                    {homework.status === "recalled" ? (
+                      <span className="homework-badge homework-badge-recalled">Отозвано</span>
+                    ) : null}
+                  </div>
                   <p>{homework.description}</p>
+                  {homework.status === "rejected" && homework.moderation_comment ? (
+                    <p className="homework-rejection-note">
+                      Причина: {homework.moderation_comment}
+                    </p>
+                  ) : null}
                 </article>
               ))}
             </section>

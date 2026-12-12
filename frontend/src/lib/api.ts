@@ -100,6 +100,10 @@ export type ApiScheduleScope = {
   group_name: string;
 };
 
+export type ApiScheduleImportScope = ApiScheduleScope & {
+  target_group_id: string;
+};
+
 export type ApiUser = {
   id: string;
   telegram_id: number;
@@ -110,6 +114,7 @@ export type ApiUser = {
   display_name?: string | null;
   username?: string | null;
   photo_url?: string | null;
+  group_require_homework_moderation?: boolean;
 };
 
 export type ApiGroup = {
@@ -117,6 +122,7 @@ export type ApiGroup = {
   name: string;
   faculty?: string | null;
   university?: string | null;
+  require_homework_moderation?: boolean;
   created_at: string;
 };
 
@@ -134,23 +140,42 @@ export type ApiGroupAdminSummary = {
 export type ApiHomeworkInput = {
   title?: string;
   description: string;
-  deadline: string;
+  deadline?: string | null;
   subject?: string;
   subgroup?: number | null;
   schedule_pair_id?: string | null;
-  group_id?: string;
+  group_id?: string | null;
+  is_personal?: boolean;
+  target_type?: string;
+  participant_ids?: string[];
+};
+
+export type ApiHomeworkParticipant = {
+  user_id: string;
+  display_name?: string | null;
+  is_submitted: boolean;
+  submitted_at?: string | null;
 };
 
 export type ApiHomework = {
   id: string;
-  group_id: string;
+  group_id?: string | null;
   group_name?: string | null;
   schedule_pair_id?: string | null;
   subgroup?: number | null;
   title: string;
   description: string;
   subject?: string | null;
-  deadline: string;
+  deadline?: string | null;
+  is_personal?: boolean;
+  status?: "approved" | "pending_approval" | "rejected" | "recalled";
+  target_type?: "all" | "subgroup" | "custom";
+  moderation_comment?: string | null;
+  approved_by_id?: string | null;
+  edited_by_id?: string | null;
+  submitted_to_group_at?: string | null;
+  is_completed?: boolean;
+  participants?: ApiHomeworkParticipant[];
   created_by_id?: string | null;
   created_at: string;
   updated_at: string;
@@ -194,21 +219,54 @@ export type ApiInvite = {
 };
 
 export type ApiInvitePreview = {
+  group_id?: string | null;
+  elder_name?: string | null;
   group_name?: string | null;
   subgroup_number?: number | null;
   role: string;
   expires_at: string;
 };
 
+const SESSION_MARKER_KEY = "zeta-session";
+
+/**
+ * The auth cookies are httpOnly, so the client keeps its own hint that this
+ * browser has a session. Without it an anonymous visitor would still POST
+ * /auth/refresh, and a burst of those 401s gets the visitor banned by the
+ * proxy's crowdsec bouncer.
+ */
+function hasSessionMarker(): boolean {
+  return window.localStorage.getItem(SESSION_MARKER_KEY) === "1";
+}
+
+function rememberSession(): void {
+  window.localStorage.setItem(SESSION_MARKER_KEY, "1");
+}
+
+function forgetSession(): void {
+  window.localStorage.removeItem(SESSION_MARKER_KEY);
+}
+
 let refreshInFlight: Promise<boolean> | null = null;
 
-async function refreshSession(): Promise<boolean> {
-  refreshInFlight ??= fetch("/api/auth/refresh", { method: "POST" })
-    .then((response) => response.ok)
-    .catch(() => false)
-    .finally(() => {
-      refreshInFlight = null;
-    });
+/**
+ * Single refresh per page load: the promise is never reset, so a failed
+ * attempt is not retried by the next widget that also got a 401.
+ */
+function refreshSession(): Promise<boolean> {
+  refreshInFlight ??= hasSessionMarker()
+    ? fetch("/api/auth/refresh", { method: "POST" })
+        .then((response) => {
+          if (!response.ok) {
+            forgetSession();
+          }
+          return response.ok;
+        })
+        .catch(() => {
+          forgetSession();
+          return false;
+        })
+    : Promise.resolve(false);
   return refreshInFlight;
 }
 
@@ -228,13 +286,12 @@ function redirectToLogin(): void {
 }
 
 /**
- * Fetch with a single transparent token refresh on 401.
+ * Fetch with one transparent token refresh per page load.
  *
- * Several widgets call `/auth/me` at the same moment, so on a cold start they
- * all get 401. They must share one refresh: `refreshInFlight` guarantees that,
- * and waiting on it (rather than starting a second refresh per caller) means
- * exactly one renewal per burst. If the retry still fails after a successful
- * refresh, the session is genuinely gone and we stop retrying.
+ * Several widgets call the API at the same moment, so on a cold start they all
+ * get 401. They share the single `refreshSession` attempt: a failed refresh is
+ * not retried until the next full reload. If the retry still fails after a
+ * successful refresh, the session is genuinely gone and we stop retrying.
  */
 async function request(
   url: string,
@@ -278,15 +335,24 @@ function jsonInit(method: string, body?: unknown): RequestInit {
   };
 }
 
-function scheduleScopeQuery(scope?: ApiScheduleScope): string {
-  if (!scope) {
-    return "";
-  }
-  const query = new URLSearchParams({
+function scheduleScopeParams(scope: ApiScheduleScope): URLSearchParams {
+  return new URLSearchParams({
     sheet_name: scope.sheet_name,
     course: String(scope.course),
     group_name: scope.group_name,
   });
+}
+
+function scheduleScopeQuery(scope?: ApiScheduleScope): string {
+  if (!scope) {
+    return "";
+  }
+  return `?${scheduleScopeParams(scope).toString()}`;
+}
+
+function scheduleImportQuery(scope: ApiScheduleImportScope): string {
+  const query = scheduleScopeParams(scope);
+  query.set("target_group_id", scope.target_group_id);
   return `?${query.toString()}`;
 }
 
@@ -301,7 +367,9 @@ export const api = {
       if (res.status === 401) {
         return null;
       }
-      return await handleResponse<ApiUser>(res);
+      const user = await handleResponse<ApiUser>(res);
+      rememberSession();
+      return user;
     } catch {
       return null;
     }
@@ -319,6 +387,7 @@ export const api = {
 
   async logout(): Promise<void> {
     await request("/api/auth/logout", { method: "POST" });
+    forgetSession();
   },
 
   async getDaySchedule(params: {
@@ -398,12 +467,12 @@ export const api = {
 
   async importScheduleWorkbook(
     file: File,
-    scope?: ApiScheduleScope,
+    scope: ApiScheduleImportScope,
   ): Promise<{ groups_processed: number; pairs_saved: number }> {
     const formData = new FormData();
     formData.append("file", file);
     const res = await request(
-      `/api/schedule/import${scheduleScopeQuery(scope)}`,
+      `/api/schedule/import${scheduleImportQuery(scope)}`,
       { method: "POST", body: formData },
     );
     return handleResponse<{ groups_processed: number; pairs_saved: number }>(res);
@@ -447,6 +516,57 @@ export const api = {
     if (!res.ok) {
       throw new Error(`Failed to delete homework: ${res.status}`);
     }
+  },
+
+  async suggestHomework(homeworkId: string): Promise<ApiHomework> {
+    const res = await request(`/api/homework/${homeworkId}/suggest`, jsonInit("POST"));
+    return handleResponse<ApiHomework>(res);
+  },
+
+  async recallHomework(homeworkId: string): Promise<ApiHomework> {
+    const res = await request(`/api/homework/${homeworkId}/recall`, jsonInit("POST"));
+    return handleResponse<ApiHomework>(res);
+  },
+
+  async moderateHomework(
+    homeworkId: string,
+    data: {
+      action: "approve" | "reject";
+      moderation_comment?: string;
+      title?: string;
+      description?: string;
+      deadline?: string | null;
+      subgroup?: number | null;
+      subject?: string;
+      target_type?: string;
+      participant_ids?: string[];
+    },
+  ): Promise<ApiHomework> {
+    const res = await request(`/api/homework/${homeworkId}/moderate`, jsonInit("POST", data));
+    return handleResponse<ApiHomework>(res);
+  },
+
+  async updateParticipantStatus(
+    homeworkId: string,
+    userId: string,
+    isSubmitted: boolean,
+  ): Promise<ApiHomeworkParticipant> {
+    const res = await request(
+      `/api/homework/${homeworkId}/participants/${userId}/status`,
+      jsonInit("POST", { is_submitted: isSubmitted }),
+    );
+    return handleResponse<ApiHomeworkParticipant>(res);
+  },
+
+  async toggleHomeworkCompletion(
+    homeworkId: string,
+  ): Promise<{ homework_id: string; is_completed: boolean; completed_at?: string | null }> {
+    const res = await request(`/api/homework/${homeworkId}/complete`, jsonInit("POST"));
+    return handleResponse<{
+      homework_id: string;
+      is_completed: boolean;
+      completed_at?: string | null;
+    }>(res);
   },
 
   async parseHomework(text: string): Promise<ApiHomeworkPreview> {
@@ -567,5 +687,21 @@ export const api = {
   async listMyHelperGroups(): Promise<ApiGroup[]> {
     const res = await request("/api/auth/users/me/helper-groups", { method: "GET" });
     return handleResponse<ApiGroup[]>(res);
+  },
+
+  async updateGroupSettings(
+    groupId: string,
+    settings: { require_homework_moderation: boolean },
+  ): Promise<ApiGroup> {
+    const res = await request(
+      `/api/auth/groups/${groupId}/settings`,
+      jsonInit("PATCH", settings),
+    );
+    return handleResponse<ApiGroup>(res);
+  },
+
+  async getGroup(groupId: string): Promise<ApiGroup> {
+    const res = await request(`/api/auth/groups/${groupId}`, { method: "GET" });
+    return handleResponse<ApiGroup>(res);
   },
 };

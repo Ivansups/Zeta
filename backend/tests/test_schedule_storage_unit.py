@@ -35,50 +35,16 @@ def _sample_lesson(group: str = "БПИ-211") -> ParsedLesson:
 
 
 @pytest.mark.asyncio
-async def test_storage_service_get_or_create_existing_group() -> None:
+async def test_storage_service_replace_group_schedule_idempotent() -> None:
     mock_session = AsyncMock()
-    mock_session.add = MagicMock()
-    existing_group = Group(id=uuid.uuid4(), name="БПИ-211")
-    mock_result = MagicMock()
-    mock_result.scalar_one_or_none.return_value = existing_group
-    mock_session.execute.return_value = mock_result
-
-    service = ScheduleStorageService(session=mock_session)
-    group = await service.get_or_create_group("БПИ-211")
-
-    assert group == existing_group
-    mock_session.add.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_storage_service_get_or_create_new_group() -> None:
-    mock_session = AsyncMock()
-    mock_session.add = MagicMock()
-    mock_result = MagicMock()
-    mock_result.scalar_one_or_none.return_value = None
-    mock_session.execute.return_value = mock_result
-
-    service = ScheduleStorageService(session=mock_session)
-    group = await service.get_or_create_group("Новая Группа")
-
-    assert group.name == "Новая Группа"
-    mock_session.add.assert_called_once()
-    mock_session.flush.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-async def test_storage_service_save_parsed_schedule_idempotent() -> None:
-    mock_session = AsyncMock()
-    mock_session.add = MagicMock()
-    test_group = Group(id=uuid.uuid4(), name="БПИ-211")
-    mock_result = MagicMock()
-    mock_result.scalars.return_value.all.return_value = [test_group]
-    mock_session.execute.return_value = mock_result
+    mock_session.add_all = MagicMock()
+    group = Group(id=uuid.uuid4(), name="БПИ-211")
+    mock_session.get.return_value = group
 
     service = ScheduleStorageService(session=mock_session)
     lesson = _sample_lesson("БПИ-211")
     # Duplicate same slot
-    stats = await service.save_parsed_schedule([lesson, lesson])
+    stats = await service.replace_group_schedule([lesson, lesson], group=group)
 
     assert stats["groups_processed"] == 1
     assert stats["pairs_saved"] == 1  # Deduplicated slot

@@ -10,7 +10,7 @@ ENV HOSTNAME="0.0.0.0"
 
 RUN npm install -g pnpm@11.17.0
 
-COPY package.json pnpm-lock.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile --ignore-scripts
 
 COPY . .

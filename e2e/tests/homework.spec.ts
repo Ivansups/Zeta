@@ -1,7 +1,7 @@
 import { expect, test } from "./fixtures";
 
 test.describe("homework board", () => {
-  test("renders the kanban with timeline columns", async ({ page }) => {
+  test("renders the kanban with timeline columns and backlog", async ({ page }) => {
     await page.goto("/homework");
 
     const board = page.getByRole("region", {
@@ -9,7 +9,7 @@ test.describe("homework board", () => {
     });
     await expect(board).toBeVisible();
 
-    for (const title of ["Просрочено", "Сегодня", "Завтра", "Позже"]) {
+    for (const title of ["Просрочено", "Сегодня", "Завтра", "Позже", "Без срока"]) {
       await expect(
         board.getByRole("region", { name: title, exact: true }),
       ).toBeVisible();

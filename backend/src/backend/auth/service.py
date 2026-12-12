@@ -163,7 +163,7 @@ class AuthService:
 
     async def preview_invite(
         self, raw_invite_token: str
-    ) -> tuple[InviteToken, str | None]:
+    ) -> tuple[InviteToken, str | None, str | None]:
         """Describe an invite without consuming it or touching the user."""
         invite = self._require_usable_invite(
             await self._get_invite(raw_invite_token), datetime.now(UTC)
@@ -174,7 +174,12 @@ class AuthService:
             if group is None or group.deleted_at is not None:
                 raise ValueError("Группа этого приглашения больше не существует")
             group_name = group.name
-        return invite, group_name
+        elder_name = None
+        if invite.created_by_user_id is not None:
+            creator = await self.session.get(User, invite.created_by_user_id)
+            if creator is not None:
+                elder_name = creator.display_name or creator.username
+        return invite, group_name, elder_name
 
     def _sync_bootstrap_admin(self, user: User, telegram_id: int) -> None:
         """Grant the admin role to listed IDs and revoke it when delisted."""
@@ -273,6 +278,13 @@ class AuthService:
             raise ValueError(
                 "Вы уже состоите в другой группе. Сначала покиньте текущую группу."
             )
+
+        if target_group_id is None:
+            raise ValueError("Приглашение не привязано к учебной группе")
+
+        if user.group_id is not None:
+            # Already a member: joining again must not demote or duplicate anything.
+            return
 
         user.group_id = target_group_id
         # A platform admin keeps the admin role: joining a group must not demote.
@@ -1002,3 +1014,61 @@ class AuthService:
             members.extend(extra_users)
 
         return members
+
+    async def is_privileged_for_group(self, user: User, group_id: uuid.UUID) -> bool:
+        """Check if user has elder, helper or admin privileges for group."""
+        if user.role == RoleEnum.ADMIN.value:
+            return True
+        if (
+            user.role in (RoleEnum.ELDER.value, RoleEnum.HELPER.value)
+            and user.group_id == group_id
+        ):
+            return True
+        elder_stmt = select(GroupElder).where(
+            GroupElder.group_id == group_id, GroupElder.user_id == user.id
+        )
+        if (await self.session.execute(elder_stmt)).scalar_one_or_none() is not None:
+            return True
+        helper_stmt = select(GroupHelper).where(
+            GroupHelper.group_id == group_id, GroupHelper.user_id == user.id
+        )
+        res = await self.session.execute(helper_stmt)
+        return res.scalar_one_or_none() is not None
+
+    async def get_group(self, actor: User, group_id: uuid.UUID) -> Group:
+        """Retrieve group details."""
+        group = await self._require_active_group(group_id)
+        if (
+            actor.role != RoleEnum.ADMIN.value
+            and actor.group_id != group_id
+            and not await self.is_privileged_for_group(actor, group_id)
+        ):
+            raise PermissionError("Access denied to group details")
+        return group
+
+    async def update_group_settings(
+        self,
+        actor: User,
+        group_id: uuid.UUID,
+        require_homework_moderation: bool,
+    ) -> Group:
+        """Update group settings such as homework moderation requirement."""
+        group = await self._require_active_group(group_id)
+        if not await self.is_privileged_for_group(actor, group_id):
+            raise PermissionError(
+                "Only group elder, helper or admin may update group settings"
+            )
+
+        group.require_homework_moderation = require_homework_moderation
+        self.session.add(
+            AuditLog(
+                user_id=actor.id,
+                event="GROUP_SETTINGS_UPDATE",
+                details={
+                    "group_id": str(group_id),
+                    "require_homework_moderation": require_homework_moderation,
+                },
+            )
+        )
+        await self.session.commit()
+        return group

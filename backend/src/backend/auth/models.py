@@ -57,6 +57,9 @@ class Group(Base):
     name: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     faculty: Mapped[str | None] = mapped_column(String(128), nullable=True)
     university: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    require_homework_moderation: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=text("true"), nullable=False
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False
     )

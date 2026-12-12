@@ -246,6 +246,7 @@ describe("TelegramMiniApp", () => {
         description: "Сдать отчёт №3",
         subject: "Математический анализ",
         deadline: new Date().toISOString(),
+        is_personal: true,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       },
@@ -258,6 +259,7 @@ describe("TelegramMiniApp", () => {
       screen.getByRole("heading", { name: "Без привязки к паре" }),
     ).toBeInTheDocument();
     expect(screen.getByText("Сдать отчёт №3")).toBeInTheDocument();
+    expect(screen.getByText("Личное")).toBeInTheDocument();
   });
 
   it("shows the backend validation error and offers a retry", async () => {
@@ -321,5 +323,46 @@ describe("TelegramMiniApp", () => {
     const closeBtn = screen.getByRole("button", { name: "Закрыть уведомление" });
     fireEvent.click(closeBtn);
     expect(screen.queryByText(/Приглашение не применено/i)).not.toBeInTheDocument();
+  });
+
+  it("shows moderation status and rejection reason instead of treating rejected proposals as normal homework", async () => {
+    installTelegramWebApp();
+    mockAuthFetch();
+    mockedApi.getHomeworks.mockResolvedValue([
+      {
+        id: "hw-rejected",
+        group_id: "group-1",
+        schedule_pair_id: "pair-1",
+        title: "Предложение студента",
+        description: "Сдать номера 1–5",
+        subject: "Математический анализ",
+        deadline: null,
+        is_personal: true,
+        status: "rejected",
+        moderation_comment: "Задали другие номера",
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+      {
+        id: "hw-pending",
+        group_id: "group-1",
+        schedule_pair_id: "pair-1",
+        title: "На проверку",
+        description: "Выучить теоремы",
+        subject: "Математический анализ",
+        deadline: null,
+        is_personal: true,
+        status: "pending_approval",
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+    ]);
+
+    render(<TelegramMiniApp />);
+
+    expect(await screen.findByText("Отклонено")).toBeInTheDocument();
+    expect(screen.getByText(/Причина: Задали другие номера/)).toBeInTheDocument();
+    expect(screen.getByText("На модерации")).toBeInTheDocument();
+    expect(screen.queryByText("Домашнее задание")).not.toBeInTheDocument();
   });
 });

@@ -532,9 +532,9 @@ export function AdminPanel(): React.JSX.Element {
           style={{
             marginBottom: "1rem",
             padding: "0.5rem 0.75rem",
-            backgroundColor: "var(--color-surface)",
+            backgroundColor: "var(--surface)",
             borderRadius: "var(--radius-sm)",
-            border: "1px solid var(--color-border)",
+            border: "1px solid var(--border)",
             fontSize: "0.85rem",
           }}
         >
@@ -545,9 +545,9 @@ export function AdminPanel(): React.JSX.Element {
               style={{
                 marginLeft: "0.5rem",
                 padding: "2px 8px",
-                backgroundColor: "var(--color-surface-hover)",
+                backgroundColor: "var(--surface-hover)",
                 borderRadius: "4px",
-                border: "1px solid var(--color-border)",
+                border: "1px solid var(--border)",
               }}
             >
               {g.name}
