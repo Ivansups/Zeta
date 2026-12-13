@@ -305,7 +305,10 @@ function HomeworkCard({
             </button>
           ) : null}
           {pair ? (
-            <Link className="homework-link" href={`/?lesson=${pair.id}`}>
+            <Link
+              className="homework-link"
+              href={`/?lesson=${pair.id}&date=${homework.lesson_date?.slice(0, 10) ?? (homework.deadline ? deadlineDate(homework.deadline) : localIsoDate(new Date()))}`}
+            >
               К паре <ChevronRight size={14} strokeWidth={2} />
             </Link>
           ) : null}

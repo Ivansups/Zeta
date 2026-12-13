@@ -687,6 +687,29 @@ describe("ScheduleDashboard", () => {
     );
   });
 
+  it("opens the week of the date passed with the lesson link", async () => {
+    const picked = addDays(today, 14);
+    window.history.replaceState(
+      {},
+      "",
+      `/?lesson=22222222-2222-2222-2222-222222222222&date=${localIsoDate(picked)}`,
+    );
+
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
+
+    expect(
+      await screen.findByRole("heading", {
+        name: `${currentDayName(picked)}, ${formatDayCaption(picked)}`,
+      }),
+    ).toBeInTheDocument();
+    const mathHeading = screen.getByRole("heading", {
+      name: "Математический анализ",
+    });
+    await waitFor(() =>
+      expect(mathHeading.closest("article")).toHaveAttribute("data-focused", "true"),
+    );
+  });
+
   it("shows an empty state when the group has no lessons", async () => {
     mockedApi.getWeekSchedule.mockResolvedValue([]);
     mockedApi.getHomeworks.mockResolvedValue([]);

@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { api } from "@/lib/api";
+import { localIsoDate } from "@/lib/dates";
 import { addDays } from "@/lib/week";
 import { apiHomework, apiPair, apiUser } from "@/lib/test-fixtures";
 
@@ -204,7 +205,7 @@ describe("HomeworkBoard", () => {
     )!;
     expect(within(mathCard).getByRole("link", { name: /К паре/ })).toHaveAttribute(
       "href",
-      "/?lesson=pair-math",
+      `/?lesson=pair-math&date=${localIsoDate(new Date())}`,
     );
 
     const overdueCard = screen

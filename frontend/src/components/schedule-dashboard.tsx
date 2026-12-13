@@ -266,7 +266,9 @@ export function ScheduleDashboard(): React.JSX.Element {
       setHomeworks(homeworkList);
       setLoaded(true);
 
-      const requestedLesson = new URLSearchParams(window.location.search).get("lesson");
+      const params = new URLSearchParams(window.location.search);
+      const requestedLesson = params.get("lesson");
+      const requestedDate = params.get("date");
       if (requestedLesson) {
         const pair = weekPairs_.find((item) => item.id === requestedLesson);
         if (pair) {
@@ -274,13 +276,21 @@ export function ScheduleDashboard(): React.JSX.Element {
         }
         setFocusedId(requestedLesson);
       }
+      if (requestedDate) {
+        const [year, month, day] = requestedDate.split("-").map(Number);
+        if (year && month && day) {
+          const picked = new Date(year, month - 1, day);
+          setSelectedDay(currentDayName(picked));
+          setWeekOffset(weekOffsetFor(picked, today));
+        }
+      }
     }
 
     void loadData();
     return () => {
       controller.abort();
     };
-  }, []);
+  }, [today]);
 
   useEffect(() => {
     if (!focusedId) {
