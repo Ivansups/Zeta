@@ -355,4 +355,16 @@ export const api = {
   async deleteHomework(id: string): Promise<void> {
     await this.request<void>(`/homework/${id}`, { method: "DELETE" });
   },
+
+  async parseHomework(text: string): Promise<{
+    subject: string;
+    description: string;
+    deadline: string | null;
+    subgroup: Subgroup | null;
+  }> {
+    return this.request("/homework/parse", {
+      method: "POST",
+      body: JSON.stringify({ text }),
+    });
+  },
 };

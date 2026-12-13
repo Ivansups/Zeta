@@ -62,7 +62,7 @@ export function HomeworkFormModal({
   const [title, setTitle] = useState(homework?.title ?? "");
   const [description, setDescription] = useState(homework?.description ?? "");
   const [subject, setSubject] = useState(homework?.subject ?? pair?.subject ?? "");
-  const [dateOptions] = useState<string[]>(() => {
+  const [dateOptions, setDateOptions] = useState<string[]>(() => {
     const options = buildDateOptions(new Date(), DATE_OPTIONS_COUNT);
     if (initialDate && !options.includes(initialDate)) {
       options.unshift(initialDate);
@@ -74,8 +74,49 @@ export function HomeworkFormModal({
   );
   const [errors, setErrors] = useState<{ title?: string; description?: string }>({});
   const [submitError, setSubmitError] = useState("");
+  const [parsing, setParsing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+
+  async function handleAnalyzeWithAi(): Promise<void> {
+    const raw = description.trim();
+    if (!raw) {
+      setErrors((current) => ({
+        ...current,
+        description: "Введите текст задания для анализа AI",
+      }));
+      return;
+    }
+
+    setParsing(true);
+    setSubmitError("");
+    try {
+      const parsed = await api.parseHomework(raw);
+      setDescription(parsed.description || raw);
+      if (parsed.subject.trim() && !pair) {
+        setSubject(parsed.subject.trim());
+      }
+      if (!title.trim()) {
+        setTitle(parsed.subject.trim() || "Домашнее задание");
+      }
+      if (parsed.subgroup === 1 || parsed.subgroup === 2) {
+        setSubgroup(parsed.subgroup);
+      }
+      if (parsed.deadline) {
+        const nextDate = parsed.deadline.slice(0, 10);
+        setDeadlineDate(nextDate);
+        setNoDeadline(false);
+        setDateOptions((prev) => (prev.includes(nextDate) ? prev : [nextDate, ...prev]));
+      }
+      setErrors({});
+    } catch (error) {
+      setSubmitError(
+        error instanceof Error ? error.message : "Не удалось проанализировать текст",
+      );
+    } finally {
+      setParsing(false);
+    }
+  }
 
   async function handleSubmit(): Promise<void> {
     const nextErrors: { title?: string; description?: string } = {};
@@ -209,7 +250,22 @@ export function HomeworkFormModal({
               </Text>
             ) : null}
 
-            <Text style={styles.label}>Описание</Text>
+            <View style={styles.descriptionHeader}>
+              <Text style={[styles.label, { marginTop: 0 }]}>Описание</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ disabled: saving || parsing }}
+                disabled={saving || parsing}
+                onPress={handleAnalyzeWithAi}
+                style={styles.aiButton}
+              >
+                {parsing ? (
+                  <ActivityIndicator size="small" color={theme.colors.primary} />
+                ) : (
+                  <Text style={styles.aiButtonText}>Улучшить с AI</Text>
+                )}
+              </Pressable>
+            </View>
             <TextInput
               accessibilityLabel="Описание задания"
               multiline
@@ -422,6 +478,29 @@ const styles = StyleSheet.create({
   error: {
     fontSize: 13,
     color: theme.colors.danger,
+  },
+  descriptionHeader: {
+    marginTop: 6,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  aiButton: {
+    minHeight: 36,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: theme.radii.full,
+    borderWidth: 1,
+    borderColor: theme.colors.primary,
+    backgroundColor: theme.colors.surfaceMuted,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  aiButtonText: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: theme.colors.primary,
   },
   deleteButton: {
     alignItems: "center",

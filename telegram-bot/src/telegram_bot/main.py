@@ -10,6 +10,7 @@ from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.client.telegram import TelegramAPIServer
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.types import BotCommand
 
 from telegram_bot.client import BackendClient
 from telegram_bot.config import Settings
@@ -59,6 +60,22 @@ def create_dispatcher(settings: Settings) -> Dispatcher:
     return dp
 
 
+BOT_COMMANDS = [
+    BotCommand(command="start", description="Приветствие и привязка аккаунта"),
+    BotCommand(command="schedule", description="Расписание на неделю"),
+    BotCommand(command="ask", description="Вопрос AI-ассистенту по ДЗ"),
+    BotCommand(command="help", description="Справка по командам"),
+]
+
+
+async def register_bot_commands(bot: Bot) -> None:
+    """Publish bot slash commands to Telegram menu."""
+    try:
+        await bot.set_my_commands(BOT_COMMANDS)
+    except Exception as err:
+        logger.warning("Failed to register bot commands: %s", err)
+
+
 async def main() -> None:
     """Run bot application with long polling and graceful shutdown."""
     settings = Settings()
@@ -85,6 +102,7 @@ async def main() -> None:
             )
 
         try:
+            await register_bot_commands(bot)
             logger.info("Polling started (timeout: %ds)", settings.polling_timeout)
             await dp.start_polling(
                 bot,

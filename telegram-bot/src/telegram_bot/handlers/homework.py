@@ -138,7 +138,11 @@ async def _handle_homework_text(
     await _show_draft(message, state, draft, settings, bot)
 
 
-@router.message(StateFilter(HomeworkDraftStates.editing), F.text)
+@router.message(
+    StateFilter(HomeworkDraftStates.editing),
+    F.text,
+    ~F.text.startswith("/"),
+)
 async def edit_text_handler(
     message: Message,
     state: FSMContext,

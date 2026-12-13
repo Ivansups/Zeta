@@ -1,14 +1,20 @@
 """FastAPI router for LLM endpoints."""
 
 import logging
+import time
+from collections import deque
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.auth.dependencies import get_settings, verify_internal_api_secret
+from backend.auth.dependencies import (
+    get_settings,
+    verify_internal_api_secret,
+    verify_telegram_user_allowed,
+)
 from backend.auth.models import User
 from backend.config import Settings
 from backend.db.session import get_session
@@ -18,10 +24,28 @@ from backend.llm.prompts import build_student_qa_prompt
 
 logger = logging.getLogger(__name__)
 
+ASK_RATE_LIMIT_MAX = 20
+ASK_RATE_LIMIT_WINDOW_SEC = 60.0
+_ask_rate_buckets: dict[int, deque[float]] = {}
+
+
+def _check_ask_rate_limit(telegram_id: int) -> None:
+    """Reject excessive /llm/ask calls per telegram_id in a 60s window."""
+    now = time.monotonic()
+    bucket = _ask_rate_buckets.setdefault(telegram_id, deque())
+    while bucket and now - bucket[0] >= ASK_RATE_LIMIT_WINDOW_SEC:
+        bucket.popleft()
+    if len(bucket) >= ASK_RATE_LIMIT_MAX:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many requests, please wait a moment",
+        )
+    bucket.append(now)
+
 
 class AskRequest(BaseModel):
     telegram_id: int
-    question: str
+    question: str = Field(..., min_length=1, max_length=1000)
 
 
 class HomeworkItemResponse(BaseModel):
@@ -47,6 +71,15 @@ async def ask_llm(
     _: Annotated[None, Depends(verify_internal_api_secret)],
 ) -> AskResponse:
     """Answer student questions using LLM or structured context."""
+    question = payload.question.strip()
+    if not question:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Question must not be empty",
+        )
+    verify_telegram_user_allowed(payload.telegram_id, None, settings)
+    _check_ask_rate_limit(payload.telegram_id)
+
     stmt = select(User).where(User.telegram_id == payload.telegram_id)
     res = await session.execute(stmt)
     user = res.scalar_one_or_none()
@@ -68,13 +101,22 @@ async def ask_llm(
             items=[],
         )
 
+    hw_filters = [
+        Homework.group_id == user.group_id,
+        Homework.is_personal.is_(False),
+        Homework.status == "approved",
+    ]
+    if user.subgroup_number is not None:
+        hw_filters.append(
+            or_(
+                Homework.subgroup.is_(None),
+                Homework.subgroup == user.subgroup_number,
+            )
+        )
+
     hw_stmt = (
         select(Homework)
-        .where(
-            Homework.group_id == user.group_id,
-            Homework.is_personal.is_(False),
-            Homework.status == "approved",
-        )
+        .where(*hw_filters)
         .order_by(Homework.deadline.asc().nulls_last())
         .limit(10)
     )
@@ -85,7 +127,7 @@ async def ask_llm(
         HomeworkItemResponse(
             subject=hw.subject or hw.title,
             description=hw.description,
-            deadline=hw.deadline.strftime("%d.%m.%Y %H:%M") if hw.deadline else None,
+            deadline=hw.deadline.isoformat() if hw.deadline else None,
             subgroup=hw.subgroup,
         )
         for hw in homeworks
@@ -95,13 +137,17 @@ async def ask_llm(
         try:
             llm_client = LangChainLLMClient.from_settings(settings)
             hw_context_lines = []
-            for item in items:
+            for hw, item in zip(homeworks, items, strict=True):
                 subgroup_str = (
                     f" (подгруппа {item.subgroup})"
                     if item.subgroup
                     else " (вся группа)"
                 )
-                deadline_str = f", дедлайн: {item.deadline}" if item.deadline else ""
+                deadline_str = (
+                    f", дедлайн: {hw.deadline.strftime('%d.%m.%Y %H:%M')}"
+                    if hw.deadline
+                    else ""
+                )
                 hw_context_lines.append(
                     f"- {item.subject}{subgroup_str}: {item.description}{deadline_str}"
                 )

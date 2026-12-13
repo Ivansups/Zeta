@@ -83,6 +83,9 @@ def _map_pair_to_read(pair: SchedulePair) -> SchedulePairRead:
     )
 
 
+MAX_WORKBOOK_BYTES = 10 * 1024 * 1024
+
+
 async def _load_workbook(file: UploadFile) -> openpyxl.Workbook:
     """Read an uploaded .xlsx file into a workbook or raise a clear HTTP error."""
     if not file.filename or not file.filename.lower().endswith(".xlsx"):
@@ -92,6 +95,11 @@ async def _load_workbook(file: UploadFile) -> openpyxl.Workbook:
         )
 
     content = await file.read()
+    if len(content) > MAX_WORKBOOK_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="Workbook file is too large (max 10 MB)",
+        )
     try:
         return await asyncio.to_thread(
             openpyxl.load_workbook, BytesIO(content), data_only=True

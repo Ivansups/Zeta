@@ -273,7 +273,7 @@ class ScheduleExcelParser:
                 cell_data: LessonCellData | None = parse_lesson_cell(cell_text)
                 if cell_data:
                     result.regex_parsed_count += 1
-                elif self.llm_service:
+                elif self.llm_service and result.llm_parsed_count < 50:
                     cell_data = await self.llm_service.resolve(cell_text)
                     if cell_data:
                         result.llm_parsed_count += 1

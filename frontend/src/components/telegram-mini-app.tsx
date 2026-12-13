@@ -937,6 +937,7 @@ export function TelegramMiniApp(): React.JSX.Element {
         onClose={() => setEditorState({ open: false, initialData: null })}
         onSave={handleSaveHomework}
         onDelete={handleDeleteHomework}
+        onParse={api.parseHomework}
       />
 
       <SchedulePairEditor

@@ -79,7 +79,7 @@ def _format_item(item: HomeworkItem) -> str:
 def format_ask_response(response: AskResponse) -> str:
     """Render an LLM answer followed by homework grouped by day."""
     if not response.items:
-        return response.answer
+        return html.escape(response.answer)
 
     groups: OrderedDict[str, list[HomeworkItem]] = OrderedDict()
     undated: list[HomeworkItem] = []

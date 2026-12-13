@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Sparkles, Trash2 } from "lucide-react";
+import { Loader2, RotateCcw, Sparkles, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import { Modal } from "@/components/ui/modal";
@@ -11,7 +11,6 @@ import type { HomeworkDraft, Lesson, Subgroup } from "@/lib/types";
 type HomeworkEditorProps = {
   open: boolean;
   lessons: Lesson[];
-  initialMode?: "form" | "assistant";
   forcePersonal?: boolean;
   lockPersonal?: boolean;
   initialData?: {
@@ -29,9 +28,22 @@ type HomeworkEditorProps = {
   onParse?: (text: string) => Promise<ApiHomeworkPreview>;
 };
 
+function findMatchingLesson(lessons: Lesson[], parsedSubject: string): Lesson | undefined {
+  const needle = parsedSubject.trim().toLowerCase();
+  if (!needle) {
+    return undefined;
+  }
+  return (
+    lessons.find((lesson) => lesson.subject.trim().toLowerCase() === needle) ??
+    lessons.find((lesson) => {
+      const hay = lesson.subject.trim().toLowerCase();
+      return hay.includes(needle) || needle.includes(hay);
+    })
+  );
+}
+
 function HomeworkEditorForm({
   lessons,
-  initialMode = "form",
   forcePersonal = false,
   lockPersonal = false,
   initialData,
@@ -41,12 +53,11 @@ function HomeworkEditorForm({
   onParse,
 }: Omit<HomeworkEditorProps, "open">): React.JSX.Element {
   const isEdit = Boolean(initialData?.id);
-  const [mode, setMode] = useState<"form" | "assistant">(initialMode);
-  const [assistantStage, setAssistantStage] = useState<"input" | "preview">("input");
-  const [assistantPrompt, setAssistantPrompt] = useState("");
   const [parsing, setParsing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const [previousDescription, setPreviousDescription] = useState<string | null>(null);
+  const [aiStatus, setAiStatus] = useState("");
 
   const defaultLesson = isEdit
     ? lessons.find((lesson) => lesson.id === initialData?.lessonId)
@@ -66,17 +77,15 @@ function HomeworkEditorForm({
   const [errors, setErrors] = useState<{
     description?: string;
     dueDate?: string;
-    assistantPrompt?: string;
   }>({});
 
   const selectedLesson = lessons.find((lesson) => lesson.id === lessonId);
   const effectivePersonal = forcePersonal || isPersonal;
 
   function resetAndClose(): void {
-    setMode("form");
-    setAssistantStage("input");
-    setAssistantPrompt("");
     setDescription("");
+    setPreviousDescription(null);
+    setAiStatus("");
     setErrors({});
     setSubmitError("");
     onClose();
@@ -95,52 +104,75 @@ function HomeworkEditorForm({
     }
   }
 
-  async function handleAssistantParse(): Promise<void> {
-    if (!assistantPrompt.trim()) {
-      setErrors({ assistantPrompt: "Введите текст задания для разбора" });
+  async function handleAnalyzeAndFinetune(): Promise<void> {
+    const raw = description.trim();
+    if (!raw) {
+      setErrors((prev) => ({
+        ...prev,
+        description: "Введите текст задания для анализа AI",
+      }));
       return;
     }
     if (!onParse) {
-      setErrors({ assistantPrompt: "Ассистент сейчас недоступен" });
       return;
     }
 
     setParsing(true);
     setSubmitError("");
+    setAiStatus("");
     try {
-      const parsed = await onParse(assistantPrompt);
-      const targetLesson = lessons.find((lesson) => lesson.subject === parsed.subject);
-      if (targetLesson) {
-        setLessonId(targetLesson.id);
+      const parsed = await onParse(raw);
+      setPreviousDescription(description);
+      setDescription(parsed.description || raw);
+
+      const matchedLesson = findMatchingLesson(lessons, parsed.subject);
+      if (matchedLesson) {
+        setLessonId(matchedLesson.id);
+        setSubject("");
+      } else if (parsed.subject.trim()) {
+        setLessonId("");
+        setSubject(parsed.subject.trim());
       }
+
       if (parsed.subgroup === 1 || parsed.subgroup === 2) {
         setSubgroup(parsed.subgroup);
-      } else {
-        setSubgroup("all");
       }
+
       if (parsed.deadline) {
         setDueDate(parsed.deadline.slice(0, 10));
+        setNoDeadline(false);
       }
-      setDescription(parsed.description);
-      setAssistantStage("preview");
+
+      const filledAny = Boolean(
+        parsed.subject.trim() || parsed.deadline || parsed.subgroup,
+      );
+      setAiStatus(
+        filledAny
+          ? "Поля заполнены и текст улучшен AI — проверьте перед сохранением."
+          : "Текст улучшен AI — предмет и дата не указаны, проверьте поля.",
+      );
       setErrors({});
     } catch (error) {
-      setErrors({
-        assistantPrompt:
-          error instanceof Error ? error.message : "Не удалось разобрать текст",
-      });
+      setErrors((prev) => ({
+        ...prev,
+        description:
+          error instanceof Error ? error.message : "Не удалось проанализировать текст",
+      }));
     } finally {
       setParsing(false);
     }
   }
 
+  function handleUndoAi(): void {
+    if (previousDescription !== null) {
+      setDescription(previousDescription);
+      setPreviousDescription(null);
+      setAiStatus("");
+    }
+  }
+
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-
-    if (mode === "assistant" && assistantStage === "input") {
-      await handleAssistantParse();
-      return;
-    }
 
     const newErrors: { description?: string; dueDate?: string } = {};
 
@@ -207,26 +239,18 @@ function HomeworkEditorForm({
       open
       onClose={resetAndClose}
       eyebrow={
-        mode === "assistant"
-          ? assistantStage === "preview"
-            ? "Распознано с Zeta AI"
-            : "Zeta AI"
-          : isEdit
-            ? "Редактирование"
-            : effectivePersonal
-              ? "Личная задача"
-              : "Новое задание"
+        isEdit
+          ? "Редактирование"
+          : effectivePersonal
+            ? "Личная задача"
+            : "Новое задание"
       }
       title={
-        mode === "assistant"
-          ? assistantStage === "preview"
-            ? "Предпросмотр черновика"
-            : "Черновик с Zeta AI"
-          : isEdit
-            ? "Редактировать ДЗ"
-            : effectivePersonal
-              ? "Новая личная задача"
-              : "Создать ДЗ"
+        isEdit
+          ? "Редактировать ДЗ"
+          : effectivePersonal
+            ? "Новая личная задача"
+            : "Создать ДЗ"
       }
       footer={
         <div className="modal-actions-row">
@@ -236,30 +260,15 @@ function HomeworkEditorForm({
                 className="button button-danger"
                 type="button"
                 onClick={() => void handleDelete()}
-                disabled={saving}
+                disabled={saving || parsing}
               >
                 <Trash2 size={16} />
                 Удалить
               </button>
             ) : null}
-            {mode === "assistant" && assistantStage === "input" ? (
-              <button className="button button-secondary" type="button" onClick={resetAndClose}>
-                Отмена
-              </button>
-            ) : mode === "assistant" && assistantStage === "preview" ? (
-              <button
-                className="button button-secondary"
-                type="button"
-                onClick={() => setAssistantStage("input")}
-              >
-                <ArrowLeft size={16} />
-                Назад к вводу
-              </button>
-            ) : (
-              <button className="button button-secondary" type="button" onClick={resetAndClose}>
-                Отмена
-              </button>
-            )}
+            <button className="button button-secondary" type="button" onClick={resetAndClose}>
+              Отмена
+            </button>
           </div>
           <button
             className="button button-primary"
@@ -267,210 +276,171 @@ function HomeworkEditorForm({
             form="homework-form"
             disabled={saving || parsing}
           >
-            {mode === "assistant"
-              ? assistantStage === "input"
-                ? "Разобрать текст"
-                : "Сохранить в расписание"
-              : isEdit
-                ? "Сохранить изменения"
-                : "Сохранить ДЗ"}
+            {isEdit ? "Сохранить изменения" : "Сохранить ДЗ"}
           </button>
         </div>
       }
     >
-      {!forcePersonal ? (
-        <div className="mode-switch" role="group" aria-label="Способ создания">
-          <button
-            className={mode === "form" ? "is-active" : ""}
-            type="button"
-            onClick={() => {
-              setMode("form");
-              setErrors({});
-            }}
-          >
-            Вручную
-          </button>
-          <button
-            className={mode === "assistant" ? "is-active" : ""}
-            type="button"
-            onClick={() => {
-              setMode("assistant");
-              setErrors({});
-            }}
-          >
-            <Sparkles size={15} />
-            С помощником
-          </button>
-        </div>
-      ) : null}
-
       <form id="homework-form" className="editor-form" onSubmit={handleSubmit}>
-        {mode === "assistant" && assistantStage === "input" ? (
+        <div className="editor-description-header">
+          <label className="field-label" htmlFor="description" style={{ margin: 0 }}>
+            Описание задания
+          </label>
+          {onParse ? (
+            <button
+              className="button button-secondary ai-finetune-button"
+              type="button"
+              onClick={() => void handleAnalyzeAndFinetune()}
+              disabled={saving || parsing}
+            >
+              {parsing ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Sparkles size={14} />
+              )}
+              {parsing ? "Анализируем…" : "Улучшить с AI"}
+            </button>
+          ) : null}
+        </div>
+        <textarea
+          id="description"
+          value={description}
+          onChange={(event) => {
+            setDescription(event.target.value);
+            setErrors((prev) => ({ ...prev, description: undefined }));
+          }}
+          placeholder="Вставьте текст из чата или опишите задание своими словами…"
+          rows={4}
+          aria-describedby={errors.description ? "description-error" : undefined}
+        />
+        {aiStatus ? (
+          <div className="ai-inline-banner" role="status">
+            <Sparkles size={15} />
+            <span>{aiStatus}</span>
+            {previousDescription !== null ? (
+              <button
+                type="button"
+                className="ai-undo-button"
+                onClick={handleUndoAi}
+              >
+                <RotateCcw size={13} />
+                Отменить
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        {errors.description ? (
+          <p className="field-error" id="description-error" role="alert">
+            {errors.description}
+          </p>
+        ) : null}
+
+        <span className="field-label">Пара</span>
+        <Select
+          label="Пара"
+          value={lessonId}
+          disabled={effectivePersonal}
+          options={[
+            ...(isEdit || !lessonId || lessons.length === 0
+              ? [{ value: "", label: "Без привязки к паре" }]
+              : []),
+            ...lessons.map((lesson) => ({
+              value: lesson.id,
+              label: `${lesson.subject} (${lesson.kind})`,
+            })),
+          ]}
+          onChange={(value) => handleLessonChange(value)}
+        />
+        <p className="picker-caption">
+          {effectivePersonal
+            ? "Личная задача не привязывается к паре"
+            : selectedLesson
+              ? `${selectedLesson.dayLabel} · ${selectedLesson.time}–${selectedLesson.endTime}`
+              : lessons.length > 0
+                ? "Задание не привязано к паре"
+                : "Нет пар для привязки задания"}
+        </p>
+
+        {effectivePersonal || !lessonId ? (
           <>
-            <div className="assistant-note">
-              <Sparkles size={18} />
-              <p>Опишите задание своими словами. Сервер распознает предмет, дату и задание.</p>
-            </div>
-            <label className="field-label" htmlFor="assistant-prompt">
-              Текст для разбора
+            <label className="field-label" htmlFor="homework-subject">
+              Предмет
             </label>
-            <textarea
-              id="assistant-prompt"
-              value={assistantPrompt}
-              onChange={(event) => {
-                setAssistantPrompt(event.target.value);
-                setErrors((prev) => ({ ...prev, assistantPrompt: undefined }));
-              }}
-              placeholder="Например: по матану решить номера 12–18 к четвергу"
-              rows={6}
-              aria-describedby={errors.assistantPrompt ? "assistant-prompt-error" : undefined}
+            <input
+              className="field-input"
+              id="homework-subject"
+              type="text"
+              value={subject}
+              onChange={(event) => setSubject(event.target.value)}
+              placeholder={selectedLesson?.subject ?? "Например: Алгоритмы"}
             />
-            {errors.assistantPrompt ? (
-              <p className="field-error" id="assistant-prompt-error" role="alert">
-                {errors.assistantPrompt}
-              </p>
-            ) : null}
           </>
-        ) : (
-          <>
-            {mode === "assistant" && assistantStage === "preview" ? (
-              <div className="assistant-preview-banner">
-                <Sparkles size={18} />
-                <div>
-                  <strong>Черновик распознан Zeta AI</strong>
-                  <p>Проверьте распознанные поля и отредактируйте перед сохранением в расписание.</p>
-                </div>
-              </div>
-            ) : null}
+        ) : null}
 
-            <span className="field-label">Пара</span>
-            <Select
-              label="Пара"
-              value={lessonId}
-              disabled={effectivePersonal}
-              options={[
-                ...(isEdit || !lessonId || lessons.length === 0
-                  ? [{ value: "", label: "Без привязки к паре" }]
-                  : []),
-                ...lessons.map((lesson) => ({
-                  value: lesson.id,
-                  label: `${lesson.subject} (${lesson.kind})`,
-                })),
-              ]}
-              onChange={(value) => handleLessonChange(value)}
+        <span className="field-label">Подгруппа</span>
+        <Select
+          label="Подгруппа"
+          value={String(subgroup)}
+          options={[
+            { value: "all", label: "Вся группа" },
+            { value: "1", label: "Подгруппа 1" },
+            { value: "2", label: "Подгруппа 2" },
+          ]}
+          onChange={(value) => setSubgroup(value === "all" ? "all" : (Number(value) as Subgroup))}
+        />
+
+        <div className="editor-checkbox-row">
+          <label className="editor-checkbox-label">
+            <input
+              type="checkbox"
+              checked={effectivePersonal}
+              disabled={forcePersonal || lockPersonal}
+              onChange={(e) => setIsPersonal(e.target.checked)}
             />
-            <p className="picker-caption">
-              {effectivePersonal
-                ? "Личная задача не привязывается к паре"
-                : selectedLesson
-                  ? `${selectedLesson.dayLabel} · ${selectedLesson.time}–${selectedLesson.endTime}`
-                  : lessons.length > 0
-                    ? "Задание не привязано к паре"
-                    : "Нет пар для привязки задания"}
-            </p>
+            Личная задача (только для меня)
+          </label>
+        </div>
 
-            {effectivePersonal || !lessonId ? (
-              <>
-                <label className="field-label" htmlFor="homework-subject">
-                  Предмет
-                </label>
-                <input
-                  className="field-input"
-                  id="homework-subject"
-                  type="text"
-                  value={subject}
-                  onChange={(event) => setSubject(event.target.value)}
-                  placeholder={selectedLesson?.subject ?? "Например: Алгоритмы"}
-                />
-              </>
-            ) : null}
-
-            <span className="field-label">Подгруппа</span>
-            <Select
-              label="Подгруппа"
-              value={String(subgroup)}
-              options={[
-                { value: "all", label: "Вся группа" },
-                { value: "1", label: "Подгруппа 1" },
-                { value: "2", label: "Подгруппа 2" },
-              ]}
-              onChange={(value) => setSubgroup(value === "all" ? "all" : (Number(value) as Subgroup))}
-            />
-
-            <div className="editor-checkbox-row">
-              <label className="editor-checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={effectivePersonal}
-                  disabled={forcePersonal || lockPersonal}
-                  onChange={(e) => setIsPersonal(e.target.checked)}
-                />
-                Личная задача (только для меня)
-              </label>
-            </div>
-
-            <div className="editor-deadline-header">
-              <label className="field-label" htmlFor="dueDate" style={{ margin: 0 }}>
-                Дата сдачи
-              </label>
-              <label className="editor-checkbox-label is-muted">
-                <input
-                  type="checkbox"
-                  checked={noDeadline}
-                  onChange={(e) => {
-                    setNoDeadline(e.target.checked);
-                    if (e.target.checked) setErrors((prev) => ({ ...prev, dueDate: undefined }));
-                  }}
-                />
-                Без дедлайна
-              </label>
-            </div>
-            {!noDeadline ? (
-              <input
-                className="field-input"
-                id="dueDate"
-                type="date"
-                value={dueDate}
-                onChange={(event) => {
-                  setDueDate(event.target.value);
-                  setErrors((prev) => ({ ...prev, dueDate: undefined }));
-                }}
-                aria-describedby={errors.dueDate ? "dueDate-error" : undefined}
-              />
-            ) : null}
-            {errors.dueDate ? (
-              <p className="field-error" id="dueDate-error" role="alert">
-                {errors.dueDate}
-              </p>
-            ) : null}
-
-            <label className="field-label" htmlFor="description">
-              Описание задания
-            </label>
-            <textarea
-              id="description"
-              value={description}
-              onChange={(event) => {
-                setDescription(event.target.value);
-                setErrors((prev) => ({ ...prev, description: undefined }));
+        <div className="editor-deadline-header">
+          <label className="field-label" htmlFor="dueDate" style={{ margin: 0 }}>
+            Дата сдачи
+          </label>
+          <label className="editor-checkbox-label is-muted">
+            <input
+              type="checkbox"
+              checked={noDeadline}
+              onChange={(e) => {
+                setNoDeadline(e.target.checked);
+                if (e.target.checked) setErrors((prev) => ({ ...prev, dueDate: undefined }));
               }}
-              placeholder="Что нужно сделать к следующей паре?"
-              rows={5}
-              aria-describedby={errors.description ? "description-error" : undefined}
             />
-            {errors.description ? (
-              <p className="field-error" id="description-error" role="alert">
-                {errors.description}
-              </p>
-            ) : null}
+            Без дедлайна
+          </label>
+        </div>
+        {!noDeadline ? (
+          <input
+            className="field-input"
+            id="dueDate"
+            type="date"
+            value={dueDate}
+            onChange={(event) => {
+              setDueDate(event.target.value);
+              setErrors((prev) => ({ ...prev, dueDate: undefined }));
+            }}
+            aria-describedby={errors.dueDate ? "dueDate-error" : undefined}
+          />
+        ) : null}
+        {errors.dueDate ? (
+          <p className="field-error" id="dueDate-error" role="alert">
+            {errors.dueDate}
+          </p>
+        ) : null}
 
-            {submitError ? (
-              <p className="field-error" role="alert">
-                {submitError}
-              </p>
-            ) : null}
-          </>
-        )}
+        {submitError ? (
+          <p className="field-error" role="alert">
+            {submitError}
+          </p>
+        ) : null}
       </form>
     </Modal>
   );

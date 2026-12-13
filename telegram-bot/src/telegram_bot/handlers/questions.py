@@ -4,6 +4,7 @@ import logging
 
 from aiogram import Bot, F, Router
 from aiogram.enums import ChatAction
+from aiogram.filters import Command
 from aiogram.types import Message
 
 from telegram_bot.client import BackendAPIError, BackendClient, BackendClientError
@@ -44,16 +45,15 @@ def looks_like_question(text: str | None) -> bool:
     return words[0] in QUESTION_STARTS or "задали" in words
 
 
-@router.message(F.text.func(looks_like_question))
-async def question_handler(
+async def _answer_question(
     message: Message,
+    text: str,
     backend_client: BackendClient,
     question_throttle: QuestionThrottle,
     bot: Bot,
 ) -> None:
-    """Answer a student question using the group-scoped LLM context."""
+    """Send a validated question to backend LLM and reply to the user."""
     user = message.from_user
-    text = (message.text or "").strip()
     if user is None or not text:
         return
     if not question_throttle.allow(user.id):
@@ -80,3 +80,35 @@ async def question_handler(
         await message.answer("Сервис Zeta недоступен. Попробуй позже.")
         return
     await message.answer(format_ask_response(response))
+
+
+@router.message(Command("ask"))
+async def ask_command_handler(
+    message: Message,
+    backend_client: BackendClient,
+    question_throttle: QuestionThrottle,
+    bot: Bot,
+) -> None:
+    """Answer a student question passed via `/ask <question>`."""
+    raw = (message.text or "").strip()
+    parts = raw.split(maxsplit=1)
+    question = parts[1].strip() if len(parts) > 1 else ""
+    if not question:
+        await message.answer(
+            "Напиши вопрос после команды, например:\n"
+            "<code>/ask Что задали по матану?</code>"
+        )
+        return
+    await _answer_question(message, question, backend_client, question_throttle, bot)
+
+
+@router.message(F.text.func(looks_like_question))
+async def question_handler(
+    message: Message,
+    backend_client: BackendClient,
+    question_throttle: QuestionThrottle,
+    bot: Bot,
+) -> None:
+    """Answer a student question using the group-scoped LLM context."""
+    text = (message.text or "").strip()
+    await _answer_question(message, text, backend_client, question_throttle, bot)

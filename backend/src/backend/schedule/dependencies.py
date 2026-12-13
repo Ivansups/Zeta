@@ -15,6 +15,6 @@ def get_llm_fallback_service(
 ) -> LLMFallbackService:
     """Provide the LLM fallback, disabled when no API key is configured."""
     api_key = settings.llm_api_key
-    if api_key is None or not api_key.get_secret_value():
+    if api_key is None or not api_key.get_secret_value().strip():
         return LLMFallbackService(client=None)
     return LLMFallbackService(client=LangChainLLMClient.from_settings(settings))

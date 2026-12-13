@@ -1030,7 +1030,7 @@ export function HomeworkBoard(): React.JSX.Element {
         }
         onSave={handleSaveHomework}
         onDelete={editorState.initialData?.id ? handleDeleteHomework : undefined}
-        onParse={canManage ? api.parseHomework : undefined}
+        onParse={api.parseHomework}
       />
 
       {moderatingHomework ? (
