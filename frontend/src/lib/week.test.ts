@@ -16,14 +16,27 @@ describe("currentStudyWeek", () => {
   it("is immune to DST hour shifts when comparing calendar dates", () => {
     // Even if a date is 23 hours after local midnight (e.g. DST spring-forward),
     // calendar day difference should still yield the exact study week.
-    const start = new Date(2026, 8, 1, 0, 0, 0);
-    const weekTwoStart = new Date(start.getTime() + 7 * 24 * 60 * 60 * 1000 - 3600 * 1000);
-    // Simulate a date on Sept 8 at 00:00 where local time lost an hour:
-    // Sept 8 at 00:00 is always week 2 regardless of hour-of-day.
     expect(currentStudyWeek(new Date(2026, 8, 8, 0, 0, 0))).toBe(2);
     expect(currentStudyWeek(new Date(2026, 8, 8, 23, 59, 59))).toBe(2);
-    expect(weekTwoStart.getDate()).toBe(7);
-    expect(currentStudyWeek(weekTwoStart)).toBe(1);
+  });
+
+  it("starts a new study week on Monday, not on the semester start weekday", () => {
+    // Sept 1, 2026 is a Tuesday, so Aug 31–Sep 6 is week 1 and the whole
+    // next calendar week is week 2.
+    expect(currentStudyWeek(new Date(2026, 7, 31))).toBe(1);
+    expect(currentStudyWeek(new Date(2026, 8, 6))).toBe(1);
+    expect(currentStudyWeek(new Date(2026, 8, 7))).toBe(2);
+    expect(currentStudyWeek(new Date(2026, 8, 13))).toBe(2);
+    expect(currentStudyWeek(new Date(2026, 8, 14))).toBe(3);
+  });
+
+  it("keeps one parity for the whole calendar week", () => {
+    const monday = new Date(2026, 11, 7);
+    for (let day = 0; day < 7; day += 1) {
+      const date = new Date(2026, 11, 7 + day);
+      expect(currentStudyWeek(date)).toBe(currentStudyWeek(monday));
+      expect(studyWeekParity(date)).toBe(studyWeekParity(monday));
+    }
   });
 });
 

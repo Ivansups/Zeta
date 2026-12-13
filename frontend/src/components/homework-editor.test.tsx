@@ -67,6 +67,7 @@ describe("HomeworkEditor", () => {
 
     expect(onSave).toHaveBeenCalledWith({
       lessonId: "python-2026-10-15",
+      lessonDate: "2026-10-15",
       subgroup: 1,
       dueDate: "2026-10-22",
       description: "Решить задачи 12–18 из практикума",
@@ -113,6 +114,7 @@ describe("HomeworkEditor", () => {
     expect(onSave).toHaveBeenCalledWith({
       id: "hw-edit-1",
       lessonId: "discrete-2026-10-16",
+      lessonDate: null,
       subgroup: "all",
       dueDate: "2026-10-23",
       description: "Обновлённое задание по дискретной математике",
@@ -152,6 +154,7 @@ describe("HomeworkEditor", () => {
     expect(onSave).toHaveBeenCalledWith({
       id: "hw-unbound",
       lessonId: "",
+      lessonDate: null,
       subject: "Линейная алгебра",
       subgroup: "all",
       dueDate: "2026-10-25",
@@ -316,6 +319,7 @@ describe("HomeworkEditor", () => {
 
     expect(onSave).toHaveBeenCalledWith({
       lessonId: "",
+      lessonDate: null,
       subject: "Математический анализ",
       subgroup: "all",
       dueDate: null,

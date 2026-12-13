@@ -178,6 +178,7 @@ class HomeworkService:
             description=data.description.strip(),
             subject=data.subject.strip() if data.subject else None,
             deadline=data.deadline,
+            lesson_date=data.lesson_date,
             created_by_id=user.id,
             is_personal=is_personal,
             status=status_val,
@@ -657,6 +658,9 @@ class HomeworkService:
             )
             for uid in set(data.participant_ids):
                 self.session.add(HomeworkParticipant(homework_id=hw.id, user_id=uid))
+
+        if "lesson_date" in data.model_fields_set:
+            hw.lesson_date = data.lesson_date
 
         if "schedule_pair_id" in data.model_fields_set:
             if data.schedule_pair_id is not None:

@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 
 import { api } from "@/lib/api";
-import { addDays, currentDayName, formatDayCaption } from "@/lib/week";
+import { addDays, currentDayName, formatDayCaption, studyWeekParity } from "@/lib/week";
 
 import { TelegramMiniApp } from "./telegram-mini-app";
 import { apiPair, apiUser } from "@/lib/test-fixtures";
@@ -461,7 +461,7 @@ describe("TelegramMiniApp", () => {
     expect(container.querySelector(".cards-stack")).not.toBeInTheDocument();
   });
 
-  it("lets a student add homework and filter by parity and subgroup", async () => {
+  it("shows the lessons of the displayed week parity and adds homework", async () => {
     installTelegramWebApp();
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
@@ -470,19 +470,20 @@ describe("TelegramMiniApp", () => {
         user: { display_name: "Студент", role: "student", group_id: "group-1", subgroup_number: 1 },
       }),
     } as Response);
+    const weekParity = studyWeekParity(new Date());
     mockedApi.getWeekSchedule.mockResolvedValue([
       apiPair({
-        id: "pair-num",
-        subject: "Числитель предмет",
+        id: "pair-current",
+        subject: "Текущая неделя",
         day_of_week: currentDayName(new Date()),
-        week_parity: "numerator",
-        subgroup: 1,
+        week_parity: weekParity,
+        subgroup: 2,
       }),
       apiPair({
-        id: "pair-den",
-        subject: "Знаменатель предмет",
+        id: "pair-other",
+        subject: "Другая неделя",
         day_of_week: currentDayName(new Date()),
-        week_parity: "denominator",
+        week_parity: weekParity === "numerator" ? "denominator" : "numerator",
         subgroup: 2,
       }),
     ]);
@@ -502,14 +503,9 @@ describe("TelegramMiniApp", () => {
 
     await screen.findByRole("heading", { name: "Расписание" });
 
-    await user.click(
-      within(screen.getByRole("group", { name: "Чётность недели" })).getByRole(
-        "button",
-        { name: "Все" },
-      ),
-    );
     await user.click(screen.getByRole("button", { name: "Подгруппа 2" }));
-    expect(screen.getByText("Знаменатель предмет")).toBeInTheDocument();
+    expect(screen.getByText("Текущая неделя")).toBeInTheDocument();
+    expect(screen.queryByText("Другая неделя")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Добавить ДЗ" }));
     await user.click(screen.getByLabelText("Без дедлайна"));
@@ -546,7 +542,7 @@ describe("TelegramMiniApp", () => {
         id: "pair-1",
         subject: "Алгоритмы",
         day_of_week: currentDayName(new Date()),
-        week_parity: "all",
+        week_parity: "both",
       }),
     ]);
     mockedApi.getHomeworks.mockResolvedValue([

@@ -1,7 +1,7 @@
 """Pydantic schemas for homework assignments."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -51,6 +51,7 @@ class HomeworkCreate(BaseModel):
     title: str = Field(..., min_length=1, max_length=256)
     description: str = Field(..., min_length=1)
     deadline: datetime | None = None
+    lesson_date: date | None = None
     group_id: uuid.UUID | None = None
     schedule_pair_id: uuid.UUID | None = None
     subgroup: int | None = Field(default=None, ge=1, le=2)
@@ -73,6 +74,7 @@ class HomeworkUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=256)
     description: str | None = Field(default=None, min_length=1)
     deadline: datetime | None = None
+    lesson_date: date | None = None
     schedule_pair_id: uuid.UUID | None = None
     subgroup: int | None = Field(default=None, ge=1, le=2)
     subject: str | None = Field(default=None, max_length=256)
@@ -102,6 +104,7 @@ class HomeworkRead(BaseModel):
     description: str
     subject: str | None = None
     deadline: datetime | None = None
+    lesson_date: date | None = None
     is_personal: bool = False
     status: str = "approved"
     target_type: str = "all"

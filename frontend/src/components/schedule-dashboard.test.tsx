@@ -2,8 +2,9 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 
 import { api } from "@/lib/api";
+import { localIsoDate } from "@/lib/dates";
 import { apiHomework, apiPair, apiUser } from "@/lib/test-fixtures";
-import { addDays, currentDayName, studyWeekParity } from "@/lib/week";
+import { addDays, currentDayName, studyWeekParity, weekMonday } from "@/lib/week";
 
 import { ScheduleDashboard } from "./schedule-dashboard";
 import { UserProvider } from "./user-provider";
@@ -61,6 +62,8 @@ beforeEach(() => {
     apiHomework({
       id: "hw-math",
       schedule_pair_id: "22222222-2222-2222-2222-222222222222",
+      lesson_date: localIsoDate(today),
+      deadline: `${localIsoDate(today)}T23:59:00Z`,
       description: "Ряды",
     }),
   ]);
@@ -214,6 +217,7 @@ describe("ScheduleDashboard", () => {
         description: "Подготовить топик про технологии",
         subject: "Английский язык",
         schedule_pair_id: "11111111-1111-1111-1111-111111111111",
+        lesson_date: localIsoDate(today),
       }),
     );
     expect(screen.getByRole("status")).toHaveTextContent(
@@ -248,6 +252,7 @@ describe("ScheduleDashboard", () => {
       apiHomework({
         id: "hw-group",
         schedule_pair_id: "22222222-2222-2222-2222-222222222222",
+        lesson_date: localIsoDate(today),
         description: "Групповое задание",
         deadline: "2026-10-01T12:00:00Z",
       }),
@@ -465,22 +470,137 @@ describe("ScheduleDashboard", () => {
     expect(active).toHaveClass("is-active");
   });
 
-  it("keeps the chosen parity filter after the page is reopened", async () => {
-    const user = userEvent.setup();
-    const { unmount } = render(<ScheduleDashboard />, {
-      wrapper: UserProvider,
-    });
+  it("shows only the pairs of the parity of the selected date", async () => {
+    mockedApi.getWeekSchedule.mockResolvedValue([
+      apiPair({
+        id: "pair-num",
+        subject: "Числитель предмет",
+        day_of_week: currentDayName(today),
+        week_parity: "numerator",
+      }),
+      apiPair({
+        id: "pair-den",
+        subject: "Знаменатель предмет",
+        day_of_week: currentDayName(today),
+        week_parity: "denominator",
+      }),
+    ]);
 
-    await screen.findByRole("heading", { name: "Английский язык" });
-    await user.click(within(parityControl()).getByRole("button", { name: "Все" }));
-
-    unmount();
     render(<ScheduleDashboard />, { wrapper: UserProvider });
 
-    await screen.findByRole("heading", { name: "Английский язык" });
+    const numeratorWeek = studyWeekParity(today) === "numerator";
     expect(
-      within(parityControl()).getByRole("button", { name: "Все" }),
-    ).toHaveClass("is-active");
+      await screen.findByRole("heading", {
+        name: numeratorWeek ? "Числитель предмет" : "Знаменатель предмет",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", {
+        name: numeratorWeek ? "Знаменатель предмет" : "Числитель предмет",
+      }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("flips the parity when the shown week changes", async () => {
+    const user = userEvent.setup();
+    mockedApi.getWeekSchedule.mockResolvedValue([
+      apiPair({
+        id: "pair-num",
+        subject: "Числитель предмет",
+        day_of_week: currentDayName(today),
+        week_parity: "numerator",
+      }),
+      apiPair({
+        id: "pair-den",
+        subject: "Знаменатель предмет",
+        day_of_week: currentDayName(today),
+        week_parity: "denominator",
+      }),
+    ]);
+
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
+
+    const numeratorWeek = studyWeekParity(today) === "numerator";
+    await screen.findByRole("heading", {
+      name: numeratorWeek ? "Числитель предмет" : "Знаменатель предмет",
+    });
+
+    for (let step = 0; step < 7; step += 1) {
+      await user.click(screen.getByRole("button", { name: "Следующий день" }));
+    }
+
+    expect(
+      await screen.findByRole("heading", {
+        name: numeratorWeek ? "Знаменатель предмет" : "Числитель предмет",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("puts a homework only on the lesson date it was given for", async () => {
+    const user = userEvent.setup();
+    const monday = weekMonday(today);
+    const tuesday = localIsoDate(addDays(monday, 1));
+    mockedApi.getWeekSchedule.mockResolvedValue([
+      apiPair({
+        id: "pair-tue",
+        subject: "Теория информации",
+        day_of_week: "Вторник",
+        pair_number: 1,
+        lesson_type: "practice",
+      }),
+      apiPair({
+        id: "pair-thu",
+        subject: "Теория информации",
+        day_of_week: "Четверг",
+        pair_number: 3,
+        lesson_type: "practice",
+      }),
+    ]);
+    mockedApi.getHomeworks.mockResolvedValue([
+      apiHomework({
+        id: "hw-dated",
+        subject: "Теория информации",
+        schedule_pair_id: "pair-tue",
+        lesson_date: tuesday,
+        description: "Разобрать энтропию",
+      }),
+    ]);
+
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
+
+    await user.click(
+      await screen.findByRole("button", { name: `Вторник ${addDays(monday, 1).getDate()}` }),
+    );
+    const tuesdayCard = (
+      await screen.findByRole("heading", { name: "Теория информации" })
+    ).closest("article")!;
+    expect(within(tuesdayCard).getByText("Разобрать энтропию")).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: `Четверг ${addDays(monday, 3).getDate()}` }),
+    );
+    const thursdayCard = (
+      await screen.findByRole("heading", { name: "Теория информации" })
+    ).closest("article")!;
+    expect(within(thursdayCard).queryByText("Разобрать энтропию")).not.toBeInTheDocument();
+  });
+
+  it("labels a pair as a lecture when it is stored as one", async () => {
+    mockedApi.getWeekSchedule.mockResolvedValue([
+      apiPair({
+        id: "pair-lecture",
+        subject: "Теория информации",
+        day_of_week: currentDayName(today),
+        lesson_type: "lecture",
+      }),
+    ]);
+
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
+
+    const card = (
+      await screen.findByRole("heading", { name: "Теория информации" })
+    ).closest("article")!;
+    expect(within(card).getByText("Лекция")).toBeInTheDocument();
   });
 
   it("does not put a misleading dot under the week days", async () => {

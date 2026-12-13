@@ -116,7 +116,7 @@ function mapPairsToEditorLessons(
     subject: pair.subject,
     teacher: [pair.teacher_title, pair.teacher].filter(Boolean).join(" ") || "Преподаватель",
     location: lessonLocationOf(pair) ?? "—",
-    kind: lessonKindOf(pair) ?? "Практика",
+    kind: lessonKindOf(pair),
     subgroup: pair.subgroup === 1 || pair.subgroup === 2 ? pair.subgroup : "all",
     accent: ACCENTS[index % ACCENTS.length],
   }));
@@ -366,7 +366,7 @@ function cardViewData(card: BoardCard): HomeworkViewData {
     title: pair?.subject ?? homework.subject ?? homework.title,
     description: homework.description,
     meta: [
-      lessonKindOf(pair) ?? "Задание",
+      lessonKindOf(pair),
       pair ? `${pair.start_time.slice(0, 5)}–${pair.end_time.slice(0, 5)}` : "",
       lessonLocationOf(pair) ?? "",
       homework.deadline

@@ -1433,3 +1433,49 @@ async def test_group_members_may_publish_without_moderation(
         },
     )
     assert student_personal.status_code == 201
+
+
+@pytest.mark.asyncio
+async def test_homework_keeps_lesson_date_of_the_task(
+    client: AsyncClient, db_session: AsyncSession, test_settings: Settings
+) -> None:
+    """Homework remembers the lesson date it was given at, not just a deadline."""
+    group = await _create_group(db_session, "CS-910")
+    elder = await _create_user(
+        db_session, telegram_id=9910, role=RoleEnum.ELDER.value, group_id=group.id
+    )
+    pair = await _create_pair(db_session, group.id, subject="Теория информации")
+
+    resp = await client.post(
+        "/homework",
+        headers=_auth_header(elder, test_settings),
+        json={
+            "title": "Теория информации",
+            "description": "Энтропия",
+            "schedule_pair_id": str(pair.id),
+            "lesson_date": "2026-12-22",
+            "deadline": "2026-12-29T12:00:00Z",
+        },
+    )
+    assert resp.status_code == 201
+    assert resp.json()["lesson_date"] == "2026-12-22"
+
+    listed = await client.get("/homework", headers=_auth_header(elder, test_settings))
+    assert listed.status_code == 200
+    assert listed.json()[0]["lesson_date"] == "2026-12-22"
+
+    updated = await client.patch(
+        f"/homework/{resp.json()['id']}",
+        headers=_auth_header(elder, test_settings),
+        json={"lesson_date": "2026-12-24"},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["lesson_date"] == "2026-12-24"
+
+    cleared = await client.patch(
+        f"/homework/{resp.json()['id']}",
+        headers=_auth_header(elder, test_settings),
+        json={"lesson_date": None},
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["lesson_date"] is None

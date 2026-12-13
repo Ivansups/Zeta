@@ -95,6 +95,7 @@ def _map_homework_to_read(
         description=hw.description,
         subject=hw.subject,
         deadline=hw.deadline,
+        lesson_date=hw.lesson_date,
         is_personal=hw.is_personal,
         status=hw.status,
         target_type=hw.target_type,

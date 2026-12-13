@@ -21,8 +21,9 @@ import {
   type ApiSchedulePairUpdate,
 } from "@/lib/api";
 import { deadlineDate, deadlineToIso, formatDeadline, localIsoDate } from "@/lib/dates";
+import { assignHomeworks } from "@/lib/homework-match";
 import { canManageHomework } from "@/lib/permissions";
-import { lessonKindOf, lessonLocationOf, pairMatchesParity, type WeekParityFilter } from "@/lib/schedule";
+import { lessonKindOf, lessonLocationOf, pairMatchesParity } from "@/lib/schedule";
 import type { HomeworkDraft, Lesson, Subgroup } from "@/lib/types";
 import {
   WEEK_DAYS,
@@ -44,18 +45,6 @@ import { ScheduleExcelModal } from "./schedule-excel-modal";
 import { SchedulePairEditor } from "./schedule-pair-editor";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-const PARITY_STORAGE_KEY = "zeta.schedule.parity";
-
-function storedParity(): WeekParityFilter | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-  const value = window.localStorage.getItem(PARITY_STORAGE_KEY);
-  return value === "all" || value === "numerator" || value === "denominator"
-    ? value
-    : null;
-}
 
 const ACCENTS = ["blue", "green", "coral", "violet"] as const;
 
@@ -82,51 +71,30 @@ function pairsLabel(count: number): string {
   return `${count} пар`;
 }
 
-function matchingHomework(
-  pair: ApiSchedulePair,
-  homeworks: ApiHomework[],
-): ApiHomework | undefined {
-  return homeworks
-    .filter(
-      (hw) =>
-        !hw.is_personal &&
-        hw.status === "approved" &&
-        (hw.schedule_pair_id === pair.id ||
-          (hw.subject?.toLowerCase() === pair.subject.toLowerCase() &&
-            (!hw.subgroup || hw.subgroup === pair.subgroup))),
-    )
-    .sort((a, b) =>
-      (a.deadline || "9999-12-31").localeCompare(b.deadline || "9999-12-31"),
-    )[0];
-}
-
 function mapApiPairToLesson(
   pair: ApiSchedulePair,
-  homeworks: ApiHomework[],
-  reference: Date,
+  homework: ApiHomework | undefined,
+  date: string,
 ): Lesson {
-  const matchingHw = matchingHomework(pair, homeworks);
-  const date = weekdayDate(pair.day_of_week, reference);
-
   return {
     id: pair.id,
-    date: localIsoDate(date),
+    date,
     dayLabel: pair.day_of_week,
     time: pair.start_time.slice(0, 5),
     endTime: pair.end_time.slice(0, 5),
     subject: pair.subject,
     teacher: [pair.teacher_title, pair.teacher].filter(Boolean).join(" ") || "—",
     location: lessonLocationOf(pair) ?? "—",
-    kind: lessonKindOf(pair) ?? "Практика",
+    kind: lessonKindOf(pair),
     subgroup: (pair.subgroup as Subgroup) || "all",
     accent: ACCENTS[(pair.pair_number - 1) % ACCENTS.length],
-    homework: matchingHw
+    homework: homework
       ? {
-          id: matchingHw.id,
-          description: matchingHw.description,
-          dueDate: deadlineDate(matchingHw.deadline),
-          subgroup: (matchingHw.subgroup as Subgroup) || "all",
-          isPersonal: matchingHw.is_personal,
+          id: homework.id,
+          description: homework.description,
+          dueDate: deadlineDate(homework.deadline),
+          subgroup: (homework.subgroup as Subgroup) || "all",
+          isPersonal: Boolean(homework.is_personal),
         }
       : undefined,
   };
@@ -137,9 +105,6 @@ export function ScheduleDashboard(): React.JSX.Element {
   const today = useMemo(() => new Date(), []);
   const [selectedDay, setSelectedDay] = useState<string>(currentDayName(today));
   const [weekOffset, setWeekOffset] = useState<number>(0);
-  const [parity, setParity] = useState<WeekParityFilter>(
-    () => storedParity() ?? studyWeekParity(today),
-  );
   const [subgroupChoice, setSubgroupChoice] = useState<Subgroup | "all" | null>(
     null,
   );
@@ -167,6 +132,7 @@ export function ScheduleDashboard(): React.JSX.Element {
     initialData?: {
       id?: string;
       lessonId?: string;
+      lessonDate?: string;
       subgroup?: Subgroup | "all";
       description?: string;
       dueDate?: string;
@@ -341,13 +307,24 @@ export function ScheduleDashboard(): React.JSX.Element {
     [homeworks, subgroup],
   );
 
+  const selectedDate = weekdayDate(selectedDay, today, weekOffset);
+  const weekParity = useMemo(
+    () => studyWeekParity(weekdayDate(selectedDay, today, weekOffset)),
+    [selectedDay, today, weekOffset],
+  );
+
   const lessonsByDay = useMemo(() => {
+    const datedPairs = weekPairs
+      .filter((pair) => pairMatchesParity(pair, weekParity))
+      .map((pair) => ({
+        pair,
+        date: localIsoDate(weekdayDate(pair.day_of_week, today, weekOffset)),
+      }));
+    const assigned = assignHomeworks(datedPairs, visibleHomeworks);
+
     const grouped = new Map<string, Lesson[]>();
-    for (const pair of weekPairs) {
-      if (!pairMatchesParity(pair, parity)) {
-        continue;
-      }
-      const lesson = mapApiPairToLesson(pair, visibleHomeworks, today);
+    for (const { pair, date } of datedPairs) {
+      const lesson = mapApiPairToLesson(pair, assigned.get(pair.id), date);
       if (lesson.subgroup !== "all" && subgroup !== "all" && lesson.subgroup !== subgroup) {
         continue;
       }
@@ -359,7 +336,7 @@ export function ScheduleDashboard(): React.JSX.Element {
       }
     }
     return grouped;
-  }, [weekPairs, parity, visibleHomeworks, subgroup, today]);
+  }, [weekPairs, weekParity, visibleHomeworks, subgroup, today, weekOffset]);
 
   const lessonsForDay = useCallback(
     (dayName: string): Lesson[] => lessonsByDay.get(dayName) ?? [],
@@ -385,8 +362,6 @@ export function ScheduleDashboard(): React.JSX.Element {
     [today, weekOffset],
   );
 
-  const selectedDate = weekdayDate(selectedDay, today, weekOffset);
-
   function handleStepDay(delta: -1 | 1): void {
     const next = stepDay(selectedDay, weekOffset, delta);
     setSelectedDay(next.dayName);
@@ -396,11 +371,6 @@ export function ScheduleDashboard(): React.JSX.Element {
   function handleResetToday(): void {
     setWeekOffset(0);
     setSelectedDay(currentDayName(today));
-  }
-
-  function handleParityChange(next: WeekParityFilter): void {
-    setParity(next);
-    window.localStorage.setItem(PARITY_STORAGE_KEY, next);
   }
 
   const handleViewHomework = useCallback((lesson: Lesson): void => {
@@ -427,6 +397,7 @@ export function ScheduleDashboard(): React.JSX.Element {
       open: true,
       initialData: {
         lessonId: lesson.id,
+        lessonDate: lesson.date,
         subgroup: lesson.subgroup,
         dueDate: lesson.date,
         description: "",
@@ -443,6 +414,7 @@ export function ScheduleDashboard(): React.JSX.Element {
       initialData: {
         id: lesson.homework.id,
         lessonId: lesson.id,
+        lessonDate: lesson.date,
         subgroup: lesson.subgroup,
         dueDate: lesson.homework.dueDate ?? lesson.date,
         description: lesson.homework.description,
@@ -466,6 +438,7 @@ export function ScheduleDashboard(): React.JSX.Element {
       description: draft.description,
       subject,
       deadline: deadlineVal,
+      lesson_date: draft.isPersonal ? null : (draft.lessonDate ?? null),
       subgroup: draft.subgroup === "all" ? null : draft.subgroup,
       ...(pairId ? { schedule_pair_id: pairId } : {}),
       is_personal: draft.isPersonal,
@@ -687,23 +660,18 @@ export function ScheduleDashboard(): React.JSX.Element {
 
         <div className="segmented-control" role="group" aria-label="Неделя">
           <button
-            className={parity === "all" ? "is-active" : ""}
+            className={weekParity === "numerator" ? "is-active" : ""}
             type="button"
-            onClick={() => handleParityChange("all")}
-          >
-            Все
-          </button>
-          <button
-            className={parity === "numerator" ? "is-active" : ""}
-            type="button"
-            onClick={() => handleParityChange("numerator")}
+            aria-pressed={weekParity === "numerator"}
+            disabled
           >
             Числитель
           </button>
           <button
-            className={parity === "denominator" ? "is-active" : ""}
+            className={weekParity === "denominator" ? "is-active" : ""}
             type="button"
-            onClick={() => handleParityChange("denominator")}
+            aria-pressed={weekParity === "denominator"}
+            disabled
           >
             Знаменатель
           </button>
