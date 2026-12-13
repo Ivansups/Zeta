@@ -1,20 +1,25 @@
 import type { ApiSchedulePair } from "./api";
+import type { LessonKind } from "./types";
 
-export type LessonKind = "Лекция" | "Практика" | "Лабораторная";
+export type { LessonKind };
 
 const KIND_MAP: Record<string, LessonKind> = {
+  lecture: "Лекция",
+  practice: "Практика",
+  lab: "Лабораторная",
+  seminar: "Семинар",
   лек: "Лекция",
   прак: "Практика",
   лаб: "Лабораторная",
+  сем: "Семинар",
 };
 
+/** Display label for a lesson type; unknown values never pretend to be practice. */
 export function lessonKindOf(
   pair: ApiSchedulePair | null | undefined,
-): LessonKind | null {
-  if (!pair?.lesson_type) {
-    return null;
-  }
-  return KIND_MAP[pair.lesson_type.toLowerCase()] ?? null;
+): LessonKind {
+  const raw = (pair?.lesson_type ?? "").trim().toLowerCase();
+  return KIND_MAP[raw] ?? "Занятие";
 }
 
 export function lessonLocationOf(

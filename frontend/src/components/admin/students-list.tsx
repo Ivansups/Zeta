@@ -70,11 +70,13 @@ export function StudentCard({
 export function StudentsList({
   students,
   studentRoles,
+  currentUserId,
   onMakeHead,
   onSetRole,
 }: {
   students: Student[];
   studentRoles: ReadonlyMap<string, Student["role"]>;
+  currentUserId?: string | null;
   onMakeHead: (student: Student) => void;
   onSetRole?: (student: Student, role: "elder" | "helper" | "student") => void;
 }): React.JSX.Element {
@@ -112,7 +114,12 @@ export function StudentsList({
                   {student.initials}
                 </span>
                 <div style={{ minWidth: 0 }}>
-                  <p style={{ margin: 0, fontSize: "14px", fontWeight: 600, color: "var(--foreground)" }}>{student.name}</p>
+                  <p style={{ margin: 0, fontSize: "14px", fontWeight: 600, color: "var(--foreground)" }}>
+                    {student.name}
+                    {currentUserId && student.id === currentUserId ? (
+                      <span className="you-badge">Это вы</span>
+                    ) : null}
+                  </p>
                   <p style={{ margin: "2px 0 0", fontSize: "12px", color: "var(--muted)" }}>Подгруппа {student.subgroup}</p>
                 </div>
               </div>

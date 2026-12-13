@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { api } from "@/lib/api";
+import { localIsoDate } from "@/lib/dates";
 import { addDays } from "@/lib/week";
 import { apiHomework, apiPair, apiUser } from "@/lib/test-fixtures";
 
@@ -162,6 +163,19 @@ describe("HomeworkBoard", () => {
     });
   });
 
+  it("keeps the loading skeleton out of the summary line", async () => {
+    mockedApi.getHomeworks.mockReturnValue(new Promise(() => {}));
+
+    const { container } = render(<HomeworkBoard />, { wrapper: UserProvider });
+
+    await waitFor(() => {
+      expect(container.querySelector(".skeleton-kanban")).toBeInTheDocument();
+    });
+    const summary = container.querySelector(".homework-board-summary");
+    expect(summary?.querySelector(".skeleton-kanban")).toBeNull();
+    expect(summary?.querySelector(".skeleton-bar")).toBeInTheDocument();
+  });
+
   it("groups homeworks into overdue, today, tomorrow, later and backlog columns", async () => {
     render(<HomeworkBoard />, { wrapper: UserProvider });
 
@@ -204,7 +218,7 @@ describe("HomeworkBoard", () => {
     )!;
     expect(within(mathCard).getByRole("link", { name: /К паре/ })).toHaveAttribute(
       "href",
-      "/?lesson=pair-math",
+      `/?lesson=pair-math&date=${localIsoDate(new Date())}`,
     );
 
     const overdueCard = screen

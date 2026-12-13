@@ -20,8 +20,9 @@ import {
   type ApiUser,
 } from "@/lib/api";
 import { deadlineToIso, formatDeadline, localIsoDate } from "@/lib/dates";
+import { assignHomeworks, isApprovedGroupHomework } from "@/lib/homework-match";
 import { canManageHomework } from "@/lib/permissions";
-import { pairMatchesParity, type WeekParityFilter } from "@/lib/schedule";
+import { lessonKindOf, pairMatchesParity } from "@/lib/schedule";
 import { getTelegramWebApp } from "@/lib/telegram-web-app";
 import type { HomeworkDraft, Lesson, Subgroup } from "@/lib/types";
 import {
@@ -102,23 +103,11 @@ export function readInviteToken(): string | null {
   return cleanToken(startParam);
 }
 
-function isApprovedGroupHomework(hw: ApiHomework): boolean {
-  return !hw.is_personal && (!hw.status || hw.status === "approved");
-}
-
-function mapApiPairToLesson(pair: ApiSchedulePair, homeworks: ApiHomework[]): Lesson {
-  const matchingHw = homeworks.find(
-    (hw) => isApprovedGroupHomework(hw) && hw.schedule_pair_id === pair.id,
-  );
-
-  const kindMap: Record<string, "Лекция" | "Практика" | "Лабораторная"> = {
-    "лек": "Лекция",
-    "прак": "Практика",
-    "лаб": "Лабораторная",
-  };
-
-  const kind = (pair.lesson_type && kindMap[pair.lesson_type.toLowerCase()]) || "Практика";
-
+function mapApiPairToLesson(
+  pair: ApiSchedulePair,
+  homework: ApiHomework | undefined,
+  date: string,
+): Lesson {
   const accentMap: Record<number, "blue" | "green" | "coral" | "violet"> = {
     1: "blue",
     2: "green",
@@ -128,23 +117,23 @@ function mapApiPairToLesson(pair: ApiSchedulePair, homeworks: ApiHomework[]): Le
 
   return {
     id: pair.id,
-    date: "",
+    date,
     dayLabel: `${pair.day_of_week}`,
     time: pair.start_time.slice(0, 5),
     endTime: pair.end_time.slice(0, 5),
     subject: pair.subject,
     teacher: [pair.teacher_title, pair.teacher].filter(Boolean).join(" ") || "Преподаватель",
     location: pair.room ? `ауд. ${pair.room}` : pair.is_online ? "Онлайн" : "Корпус 1",
-    kind,
+    kind: lessonKindOf(pair),
     subgroup: (pair.subgroup as Subgroup) || "all",
     accent: accentMap[pair.pair_number] || "blue",
-    homework: matchingHw
+    homework: homework
       ? {
-          id: matchingHw.id,
-          description: matchingHw.description,
-          dueDate: matchingHw.deadline ? matchingHw.deadline.slice(0, 10) : "",
-          subgroup: (matchingHw.subgroup as Subgroup) || "all",
-          isPersonal: matchingHw.is_personal,
+          id: homework.id,
+          description: homework.description,
+          dueDate: homework.deadline ? homework.deadline.slice(0, 10) : "",
+          subgroup: (homework.subgroup as Subgroup) || "all",
+          isPersonal: Boolean(homework.is_personal),
         }
       : undefined,
   };
@@ -182,7 +171,6 @@ export function TelegramMiniApp(): React.JSX.Element {
   const [inviteNotice, setInviteNotice] = useState("");
   const [weekOffset, setWeekOffset] = useState(0);
   const [dayIndex, setDayIndex] = useState(defaultDayIndex);
-  const [parity, setParity] = useState<WeekParityFilter>(() => studyWeekParity(today));
   const [subgroupFilter, setSubgroupFilter] = useState<Subgroup | "all">("all");
   const [apiPairs, setApiPairs] = useState<ApiSchedulePair[]>([]);
   const [homeworks, setHomeworks] = useState<ApiHomework[]>([]);
@@ -194,6 +182,7 @@ export function TelegramMiniApp(): React.JSX.Element {
     initialData?: {
       id?: string;
       lessonId?: string;
+      lessonDate?: string;
       subject?: string;
       subgroup?: Subgroup | "all";
       description?: string;
@@ -414,18 +403,26 @@ export function TelegramMiniApp(): React.JSX.Element {
   );
 
   const selectedDay = miniAppDays[dayIndex] ?? miniAppDays[0];
+  const weekParity = studyWeekParity(new Date(selectedDay.isoDate));
 
   const realLessons = useMemo(() => {
-    return apiPairs
-      .filter((pair) => pairMatchesParity(pair, parity))
+    const datedPairs = apiPairs
+      .filter((pair) => pairMatchesParity(pair, weekParity))
       .filter(
         (pair) =>
           subgroupFilter === "all" ||
           !pair.subgroup ||
           pair.subgroup === subgroupFilter,
       )
-      .map((pair) => mapApiPairToLesson(pair, homeworks));
-  }, [apiPairs, homeworks, parity, subgroupFilter]);
+      .map((pair) => {
+        const day = miniAppDays.find((item) => item.dayName === pair.day_of_week);
+        return { pair, date: day?.isoDate ?? selectedDay.isoDate };
+      });
+    const assigned = assignHomeworks(datedPairs, homeworks);
+    return datedPairs.map(({ pair, date }) =>
+      mapApiPairToLesson(pair, assigned.get(pair.id), date),
+    );
+  }, [apiPairs, homeworks, weekParity, subgroupFilter, miniAppDays, selectedDay.isoDate]);
 
   const unboundHomeworks = useMemo(() => {
     const pairIds = new Set(apiPairs.map((pair) => pair.id));
@@ -501,6 +498,7 @@ export function TelegramMiniApp(): React.JSX.Element {
     const subgroupVal =
       draft.subgroup === "all" || draft.subgroup === undefined ? null : draft.subgroup;
     const deadlineIso = deadlineToIso(draft.dueDate);
+    const lessonDate = draft.isPersonal ? null : (draft.lessonDate ?? null);
 
     if (draft.id) {
       await api.updateHomework(draft.id, {
@@ -508,6 +506,7 @@ export function TelegramMiniApp(): React.JSX.Element {
         description: draft.description,
         subject: draft.subject,
         deadline: deadlineIso,
+        lesson_date: lessonDate,
         subgroup: subgroupVal,
         is_personal: draft.isPersonal,
       });
@@ -519,6 +518,7 @@ export function TelegramMiniApp(): React.JSX.Element {
         description: draft.description,
         subject: draft.subject,
         deadline: deadlineIso,
+        lesson_date: lessonDate,
         subgroup: subgroupVal,
         is_personal: draft.isPersonal ?? !canManage,
       });
@@ -694,23 +694,18 @@ export function TelegramMiniApp(): React.JSX.Element {
         <div className="tg-toolbar">
           <div className="segmented-control" role="group" aria-label="Чётность недели">
             <button
-              className={parity === "all" ? "is-active" : ""}
+              className={weekParity === "numerator" ? "is-active" : ""}
               type="button"
-              onClick={() => setParity("all")}
-            >
-              Все
-            </button>
-            <button
-              className={parity === "numerator" ? "is-active" : ""}
-              type="button"
-              onClick={() => setParity("numerator")}
+              aria-pressed={weekParity === "numerator"}
+              disabled
             >
               Числитель
             </button>
             <button
-              className={parity === "denominator" ? "is-active" : ""}
+              className={weekParity === "denominator" ? "is-active" : ""}
               type="button"
-              onClick={() => setParity("denominator")}
+              aria-pressed={weekParity === "denominator"}
+              disabled
             >
               Знаменатель
             </button>
@@ -842,6 +837,7 @@ export function TelegramMiniApp(): React.JSX.Element {
                         open: true,
                         initialData: {
                           lessonId: target.id,
+                          lessonDate: target.date,
                           subject: target.subject,
                           subgroup: target.subgroup,
                           isPersonal: !canManage,
@@ -855,6 +851,7 @@ export function TelegramMiniApp(): React.JSX.Element {
                           ? {
                               id: target.homework.id,
                               lessonId: target.id,
+                              lessonDate: target.date,
                               subject: target.subject,
                               subgroup: target.homework.subgroup,
                               description: target.homework.description,

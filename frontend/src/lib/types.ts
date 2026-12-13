@@ -1,5 +1,12 @@
 export type Subgroup = 1 | 2;
 
+export type LessonKind =
+  | "Лекция"
+  | "Практика"
+  | "Лабораторная"
+  | "Семинар"
+  | "Занятие";
+
 export type Homework = {
   id: string;
   description: string;
@@ -17,7 +24,7 @@ export type Lesson = {
   subject: string;
   teacher: string;
   location: string;
-  kind: "Лекция" | "Практика" | "Лабораторная";
+  kind: LessonKind;
   subgroup: Subgroup | "all";
   accent: "blue" | "green" | "coral" | "violet";
   homework?: Homework;
@@ -26,6 +33,7 @@ export type Lesson = {
 export type HomeworkDraft = {
   id?: string;
   lessonId: string;
+  lessonDate?: string | null;
   subject?: string;
   subgroup?: Subgroup | "all";
   description: string;

@@ -18,7 +18,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
 import { HomeworkDescription } from "@/components/homework-description";
-import { HomeworkSkeleton } from "@/components/ui/skeleton";
+import { HomeworkSkeleton, SkeletonBlock } from "@/components/ui/skeleton";
 import { HomeworkEditor } from "@/components/homework-editor";
 import { HomeworkView, type HomeworkViewData } from "@/components/homework-view";
 import {
@@ -116,7 +116,7 @@ function mapPairsToEditorLessons(
     subject: pair.subject,
     teacher: [pair.teacher_title, pair.teacher].filter(Boolean).join(" ") || "Преподаватель",
     location: lessonLocationOf(pair) ?? "—",
-    kind: lessonKindOf(pair) ?? "Практика",
+    kind: lessonKindOf(pair),
     subgroup: pair.subgroup === 1 || pair.subgroup === 2 ? pair.subgroup : "all",
     accent: ACCENTS[index % ACCENTS.length],
   }));
@@ -305,7 +305,10 @@ function HomeworkCard({
             </button>
           ) : null}
           {pair ? (
-            <Link className="homework-link" href={`/?lesson=${pair.id}`}>
+            <Link
+              className="homework-link"
+              href={`/?lesson=${pair.id}&date=${homework.lesson_date?.slice(0, 10) ?? (homework.deadline ? deadlineDate(homework.deadline) : localIsoDate(new Date()))}`}
+            >
               К паре <ChevronRight size={14} strokeWidth={2} />
             </Link>
           ) : null}
@@ -366,7 +369,7 @@ function cardViewData(card: BoardCard): HomeworkViewData {
     title: pair?.subject ?? homework.subject ?? homework.title,
     description: homework.description,
     meta: [
-      lessonKindOf(pair) ?? "Задание",
+      lessonKindOf(pair),
       pair ? `${pair.start_time.slice(0, 5)}–${pair.end_time.slice(0, 5)}` : "",
       lessonLocationOf(pair) ?? "",
       homework.deadline
@@ -834,8 +837,12 @@ export function HomeworkBoard(): React.JSX.Element {
 
       <div className="homework-board-summary">
         {!loaded ? (
-        <HomeworkSkeleton />
-      ) : viewMode === "timeline" ? (
+          <>
+            <SkeletonBlock className="skeleton-w-80 skeleton-h-sm" />
+            <span className="summary-dot" aria-hidden="true" />
+            <SkeletonBlock className="skeleton-w-140 skeleton-h-sm" />
+          </>
+        ) : viewMode === "timeline" ? (
           <>
             <span>{homeworksLabel(cards.length)}</span>
             <span className="summary-dot" aria-hidden="true" />

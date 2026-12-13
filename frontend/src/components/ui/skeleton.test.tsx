@@ -28,6 +28,13 @@ describe("Skeleton components", () => {
     expect(container.querySelectorAll(".skeleton-lesson-card")).toHaveLength(3);
   });
 
+  it("omits the page chrome when the real controls are already on screen", () => {
+    const { container } = render(<ScheduleSkeleton withChrome={false} />);
+    expect(container.querySelector(".skeleton-toolbar")).toBeNull();
+    expect(container.querySelector(".skeleton-week-strip")).toBeNull();
+    expect(container.querySelectorAll(".skeleton-lesson-card")).toHaveLength(3);
+  });
+
   it("renders HomeworkSkeleton with accessible busy status", () => {
     render(<HomeworkSkeleton />);
     expect(screen.getByRole("status")).toHaveAttribute("aria-busy", "true");

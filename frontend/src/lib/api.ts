@@ -144,6 +144,7 @@ export type ApiHomeworkInput = {
   subject?: string;
   subgroup?: number | null;
   schedule_pair_id?: string | null;
+  lesson_date?: string | null;
   group_id?: string | null;
   is_personal?: boolean;
   target_type?: string;
@@ -167,6 +168,7 @@ export type ApiHomework = {
   description: string;
   subject?: string | null;
   deadline?: string | null;
+  lesson_date?: string | null;
   is_personal?: boolean;
   status?: "approved" | "pending_approval" | "rejected" | "recalled";
   target_type?: "all" | "subgroup" | "custom";

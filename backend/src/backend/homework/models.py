@@ -1,12 +1,13 @@
 """SQLAlchemy ORM model for homework assignments and drafts."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Integer,
@@ -61,6 +62,7 @@ class Homework(Base):
     deadline: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), index=True, nullable=True
     )
+    lesson_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     is_personal: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False, index=True
     )

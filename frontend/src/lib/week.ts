@@ -52,10 +52,19 @@ export function currentSemesterLabel(date: Date): string {
 
 export function currentStudyWeek(date: Date): number {
   const semesterStartYear = date.getMonth() >= 7 ? date.getFullYear() : date.getFullYear() - 1;
-  const startUtc = Date.UTC(semesterStartYear, 8, 1);
-  const dateUtc = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
-  const elapsedDays = Math.floor((dateUtc - startUtc) / (24 * 60 * 60 * 1000));
+  // Weeks are counted from the Monday of the week the semester starts in:
+  // the semester start itself may fall mid-week (Sept 1, 2026 is a Tuesday).
+  const start = weekMonday(new Date(semesterStartYear, 8, 1));
+  const monday = weekMonday(date);
+  const elapsedDays = Math.round(
+    (calendarDay(monday) - calendarDay(start)) / (24 * 60 * 60 * 1000),
+  );
   return Math.max(1, Math.floor(elapsedDays / 7) + 1);
+}
+
+/** Local calendar day as a UTC timestamp, so DST shifts never move the day. */
+function calendarDay(date: Date): number {
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
 }
 
 /** Odd study weeks are numerators, even weeks are denominators. */
@@ -75,6 +84,12 @@ export interface WeekDayInfo {
 export function weekMonday(reference: Date, weekOffset = 0): Date {
   const monday = addDays(reference, -((reference.getDay() + 6) % 7));
   return weekOffset === 0 ? monday : addDays(monday, weekOffset * 7);
+}
+
+/** Whole weeks between the week of `date` and the week of `reference`. */
+export function weekOffsetFor(date: Date, reference: Date): number {
+  const diff = calendarDay(weekMonday(date)) - calendarDay(weekMonday(reference));
+  return Math.round(diff / (7 * 24 * 60 * 60 * 1000));
 }
 
 /** Builds the 7-day strip (Mon–Sun) for the week at `weekOffset` relative to `reference`. */

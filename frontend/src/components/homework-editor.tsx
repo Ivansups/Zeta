@@ -16,6 +16,7 @@ type HomeworkEditorProps = {
   initialData?: {
     id?: string;
     lessonId?: string;
+    lessonDate?: string;
     subject?: string;
     subgroup?: Subgroup | "all";
     description?: string;
@@ -196,6 +197,10 @@ function HomeworkEditorForm({
       await onSave({
         ...(initialData?.id ? { id: initialData.id } : {}),
         lessonId: effectivePersonal ? "" : lessonId,
+        lessonDate:
+          effectivePersonal || !lessonId
+            ? null
+            : (selectedLesson?.date ?? initialData?.lessonDate ?? null),
         ...((effectivePersonal || !lessonId) && resolvedSubject
           ? { subject: resolvedSubject }
           : {}),

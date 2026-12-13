@@ -255,6 +255,24 @@ describe("AdminPage", () => {
     );
   });
 
+  it("marks the current user in the participants list", async () => {
+    mockedApi.getMe.mockResolvedValue(
+      apiUser({ id: "user-danil", role: "elder", display_name: "Данил Шелудько" }),
+    );
+    const user = userEvent.setup();
+
+    render(<AdminPage />);
+
+    await screen.findByRole("button", { name: "Создать ссылку для подгруппы 1" });
+    await user.click(screen.getByRole("tab", { name: "Студенты" }));
+
+    const myRow = await screen.findByRole("listitem", { name: "Данил Шелудько" });
+    expect(within(myRow).getByText("Это вы")).toBeInTheDocument();
+
+    const otherRow = screen.getByRole("listitem", { name: "Алина Морозова" });
+    expect(within(otherRow).queryByText("Это вы")).not.toBeInTheDocument();
+  });
+
   it("shows create_group tab if user is an admin even when in a group", async () => {
     mockedApi.getMe.mockResolvedValue(
       apiUser({ id: "admin-1", role: "admin", group_id: "group-1" }),
