@@ -4,6 +4,7 @@ import {
   stepDay,
   studyWeekParity,
   weekMonday,
+  weekOffsetFor,
 } from "./week";
 
 describe("currentStudyWeek", () => {
@@ -97,5 +98,16 @@ describe("stepDay", () => {
       dayName: "Вторник",
       weekOffset: 2,
     });
+  });
+});
+
+describe("weekOffsetFor", () => {
+  it("counts the week difference between two dates", () => {
+    const reference = new Date(2026, 11, 13); // Sunday
+    expect(weekOffsetFor(new Date(2026, 11, 14), reference)).toBe(1);
+    expect(weekOffsetFor(new Date(2026, 11, 20), reference)).toBe(1);
+    expect(weekOffsetFor(new Date(2026, 11, 7), reference)).toBe(0);
+    expect(weekOffsetFor(new Date(2026, 10, 30), reference)).toBe(-1);
+    expect(weekOffsetFor(new Date(2026, 11, 28), reference)).toBe(3);
   });
 });

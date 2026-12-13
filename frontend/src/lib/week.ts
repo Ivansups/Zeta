@@ -86,6 +86,12 @@ export function weekMonday(reference: Date, weekOffset = 0): Date {
   return weekOffset === 0 ? monday : addDays(monday, weekOffset * 7);
 }
 
+/** Whole weeks between the week of `date` and the week of `reference`. */
+export function weekOffsetFor(date: Date, reference: Date): number {
+  const diff = calendarDay(weekMonday(date)) - calendarDay(weekMonday(reference));
+  return Math.round(diff / (7 * 24 * 60 * 60 * 1000));
+}
+
 /** Builds the 7-day strip (Mon–Sun) for the week at `weekOffset` relative to `reference`. */
 export function buildWeekDays(reference: Date, weekOffset = 0): WeekDayInfo[] {
   const monday = weekMonday(reference, weekOffset);

@@ -34,6 +34,7 @@ import {
   stepDay,
   studyWeekParity,
   weekMonday,
+  weekOffsetFor,
 } from "@/lib/week";
 
 import { HomeworkEditor } from "./homework-editor";
@@ -373,6 +374,20 @@ export function ScheduleDashboard(): React.JSX.Element {
     setSelectedDay(currentDayName(today));
   }
 
+  function handleStepWeek(delta: -1 | 1): void {
+    setWeekOffset((prev) => prev + delta);
+  }
+
+  function handlePickDate(iso: string): void {
+    const [year, month, day] = iso.split("-").map(Number);
+    if (!year || !month || !day) {
+      return;
+    }
+    const picked = new Date(year, month - 1, day);
+    setSelectedDay(currentDayName(picked));
+    setWeekOffset(weekOffsetFor(picked, today));
+  }
+
   const handleViewHomework = useCallback((lesson: Lesson): void => {
     setViewingLesson(lesson);
   }, []);
@@ -702,6 +717,54 @@ export function ScheduleDashboard(): React.JSX.Element {
         </div>
       </section>
 
+      <nav className="calendar-nav-bar" aria-label="Навигация по неделям">
+        <div className="calendar-week-switcher">
+          <button
+            type="button"
+            className="icon-button"
+            onClick={() => handleStepWeek(-1)}
+            aria-label="Предыдущая неделя"
+          >
+            <ChevronLeft size={16} strokeWidth={2} />
+            <span>Пред. неделя</span>
+          </button>
+          <div className="calendar-week-heading">
+            <span>
+              {formatDayCaption(weekStrip[0].date)} — {formatDayCaption(weekStrip[6].date)}
+            </span>
+            {weekOffset === 0 ? (
+              <span className="current-week-tag">Текущая неделя</span>
+            ) : (
+              <button
+                type="button"
+                className="calendar-reset-btn"
+                onClick={handleResetToday}
+              >
+                Вернуться к текущей
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            className="icon-button"
+            onClick={() => handleStepWeek(1)}
+            aria-label="Следующая неделя"
+          >
+            <ChevronRight size={16} strokeWidth={2} />
+            <span>След. неделя</span>
+          </button>
+        </div>
+        <label className="calendar-date-picker">
+          <span>Дата</span>
+          <input
+            type="date"
+            className="input-text"
+            value={localIsoDate(selectedDate)}
+            onChange={(event) => handlePickDate(event.target.value)}
+          />
+        </label>
+      </nav>
+
       <div
         className="week-strip"
         aria-label={`Неделя ${weekStrip[0]?.dayNumber}–${weekStrip[6]?.dayNumber}`}
@@ -867,7 +930,7 @@ export function ScheduleDashboard(): React.JSX.Element {
               >
                 <div className="week-column-title">
                   <span>{dayName}</span>
-                  <strong>{weekdayDate(dayName, today).getDate()}</strong>
+                  <strong>{weekdayDate(dayName, today, weekOffset).getDate()}</strong>
                 </div>
                 {dayLessonsForGrid.length === 0 ? (
                   <p className="kanban-empty">Пар нет</p>

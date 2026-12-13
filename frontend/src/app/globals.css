@@ -2439,6 +2439,22 @@ textarea.input-text {
   opacity: 0.8;
 }
 
+.calendar-date-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.calendar-date-picker .input-text {
+  width: auto;
+  height: 36px;
+  font-size: 13px;
+  padding: 0 8px;
+}
+
 .column-title-row {
   display: flex;
   align-items: center;

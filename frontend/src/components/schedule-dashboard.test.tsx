@@ -4,7 +4,13 @@ import userEvent from "@testing-library/user-event";
 import { api } from "@/lib/api";
 import { localIsoDate } from "@/lib/dates";
 import { apiHomework, apiPair, apiUser } from "@/lib/test-fixtures";
-import { addDays, currentDayName, studyWeekParity, weekMonday } from "@/lib/week";
+import {
+  addDays,
+  currentDayName,
+  formatDayCaption,
+  studyWeekParity,
+  weekMonday,
+} from "@/lib/week";
 
 import { ScheduleDashboard } from "./schedule-dashboard";
 import { UserProvider } from "./user-provider";
@@ -525,9 +531,7 @@ describe("ScheduleDashboard", () => {
       name: numeratorWeek ? "Числитель предмет" : "Знаменатель предмет",
     });
 
-    for (let step = 0; step < 7; step += 1) {
-      await user.click(screen.getByRole("button", { name: "Следующий день" }));
-    }
+    await user.click(screen.getByRole("button", { name: "Следующая неделя" }));
 
     expect(
       await screen.findByRole("heading", {
@@ -583,6 +587,59 @@ describe("ScheduleDashboard", () => {
       await screen.findByRole("heading", { name: "Теория информации" })
     ).closest("article")!;
     expect(within(thursdayCard).queryByText("Разобрать энтропию")).not.toBeInTheDocument();
+  });
+
+  it("keeps the week grid and the strip on the same dates", async () => {
+    const user = userEvent.setup();
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
+
+    await screen.findByRole("heading", { name: "Английский язык" });
+    await user.click(screen.getByRole("button", { name: "Неделя" }));
+
+    const grid = screen.getByRole("region", { name: "Расписание на неделю" });
+    const mondayColumn = within(grid).getByText("Понедельник").closest(".week-column")!;
+    expect(
+      within(mondayColumn as HTMLElement).getByText(String(weekMonday(today).getDate())),
+    ).toBeInTheDocument();
+  });
+
+  it("pages whole weeks from the week view", async () => {
+    const user = userEvent.setup();
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
+
+    await screen.findByRole("heading", { name: "Английский язык" });
+    await user.click(screen.getByRole("button", { name: "Неделя" }));
+    await user.click(screen.getByRole("button", { name: "Следующая неделя" }));
+
+    const nextMonday = addDays(weekMonday(today), 7);
+    const grid = screen.getByRole("region", { name: "Расписание на неделю" });
+    const mondayColumn = within(grid).getByText("Понедельник").closest(".week-column")!;
+    expect(
+      within(mondayColumn as HTMLElement).getByText(String(nextMonday.getDate())),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Вернуться к текущей" }));
+    const backColumn = within(grid).getByText("Понедельник").closest(".week-column")!;
+    expect(
+      within(backColumn as HTMLElement).getByText(String(weekMonday(today).getDate())),
+    ).toBeInTheDocument();
+  });
+
+  it("jumps to any date picked in the calendar", async () => {
+    const picked = addDays(weekMonday(today), 14);
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
+
+    await screen.findByRole("heading", { name: "Английский язык" });
+
+    fireEvent.change(screen.getByLabelText("Дата"), {
+      target: { value: localIsoDate(picked) },
+    });
+
+    expect(
+      await screen.findByRole("heading", {
+        name: `${currentDayName(picked)}, ${formatDayCaption(picked)}`,
+      }),
+    ).toBeInTheDocument();
   });
 
   it("labels a pair as a lecture when it is stored as one", async () => {
