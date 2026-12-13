@@ -159,6 +159,28 @@ describe("LoginPage", () => {
     ).toBeInTheDocument();
     delete process.env.NEXT_PUBLIC_ENABLE_DEV_LOGIN;
   });
+
+  it("renders confirmed state inside centered .login-success container", async () => {
+    process.env.NEXT_PUBLIC_ENABLE_DEV_LOGIN = "true";
+    const user = userEvent.setup();
+    global.fetch = jest.fn().mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        user: { id: "dev-user", display_name: "Иван Климов" },
+        access_token: "dev_token",
+      }),
+    } as Response);
+
+    const { container } = render(<LoginPage />);
+    await user.click(screen.getByRole("button", { name: /Dev Login/i }));
+
+    await screen.findByRole("heading", { name: "Вы вошли" });
+    const successContainer = container.querySelector(".login-success");
+    expect(successContainer).toBeInTheDocument();
+    expect(successContainer?.querySelector(".login-icon.success")).toBeInTheDocument();
+    expect(successContainer?.querySelector(".login-button")).toBeInTheDocument();
+    delete process.env.NEXT_PUBLIC_ENABLE_DEV_LOGIN;
+  });
 });
 
 describe("resolveLoginDestination", () => {

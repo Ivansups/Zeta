@@ -4,30 +4,53 @@ import {
   AlertCircle,
   ChevronLeft,
   ChevronRight,
-  LoaderCircle,
+  Plus,
   Send,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TouchEvent } from "react";
 
-import { api, type ApiHomework, type ApiSchedulePair } from "@/lib/api";
-import { formatDeadline } from "@/lib/dates";
+import {
+  api,
+  type ApiHomework,
+  type ApiSchedulePair,
+  type ApiSchedulePairCreate,
+  type ApiSchedulePairUpdate,
+  type ApiUser,
+} from "@/lib/api";
+import { deadlineToIso, formatDeadline, localIsoDate } from "@/lib/dates";
+import { canManageHomework } from "@/lib/permissions";
+import { pairMatchesParity, type WeekParityFilter } from "@/lib/schedule";
 import { getTelegramWebApp } from "@/lib/telegram-web-app";
-import { WEEK_DAYS, addDays, formatDayCaption, shortDayName } from "@/lib/week";
-import type { Lesson, Subgroup } from "@/lib/types";
+import type { HomeworkDraft, Lesson, Subgroup } from "@/lib/types";
+import {
+  buildWeekDays,
+  formatDayCaption,
+  stepDay,
+  studyWeekParity,
+} from "@/lib/week";
 
+import { HomeworkEditor } from "./homework-editor";
+import { HomeworkModerationModal } from "./homework-moderation-modal";
 import { HomeworkView, type HomeworkViewData } from "./homework-view";
 import { LessonCard } from "./lesson-card";
+import { OnboardingCard } from "./onboarding-card";
+import { SchedulePairEditor } from "./schedule-pair-editor";
 
 type MiniAppStatus = "authenticating" | "ready" | "error";
 
+type MiniAppUser = {
+  id?: string;
+  telegram_id?: number;
+  display_name?: string | null;
+  role?: ApiUser["role"] | null;
+  group_id?: string | null;
+  subgroup_number?: number | null;
+};
+
 type TelegramWebAppAuthResponse = {
   access_token: string;
-  user: {
-    display_name?: string | null;
-    group_id?: string | null;
-    subgroup_number?: number | null;
-  };
+  user: MiniAppUser;
 };
 
 const SWIPE_THRESHOLD_PX = 48;
@@ -78,38 +101,11 @@ export function readInviteToken(): string | null {
   return cleanToken(startParam);
 }
 
-function isoDate(date: Date): string {
-  return date.toISOString().slice(0, 10);
-}
-
-function buildMiniAppDays(reference: Date) {
-  const monday = addDays(reference, -((reference.getDay() + 6) % 7));
-  return WEEK_DAYS.map((dayName, index) => {
-    const date = addDays(monday, index);
-    return {
-      isoDate: isoDate(date),
-      weekday: shortDayName(date),
-      dayName,
-      date: date.getDate(),
-      label: `${dayName}, ${formatDayCaption(date)}`,
-      active: isoDate(reference) === isoDate(date),
-    };
-  });
-}
-
-const miniAppDays = buildMiniAppDays(new Date());
-
-const DEFAULT_DAY_INDEX = Math.max(
-  0,
-  miniAppDays.findIndex((day) => day.active),
-);
-
 function isApprovedGroupHomework(hw: ApiHomework): boolean {
   return !hw.is_personal && (!hw.status || hw.status === "approved");
 }
 
 function mapApiPairToLesson(pair: ApiSchedulePair, homeworks: ApiHomework[]): Lesson {
-  // Never guess by subject: a task without a pair is shown separately.
   const matchingHw = homeworks.find(
     (hw) => isApprovedGroupHomework(hw) && hw.schedule_pair_id === pair.id,
   );
@@ -147,54 +143,102 @@ function mapApiPairToLesson(pair: ApiSchedulePair, homeworks: ApiHomework[]): Le
           description: matchingHw.description,
           dueDate: matchingHw.deadline ? matchingHw.deadline.slice(0, 10) : "",
           subgroup: (matchingHw.subgroup as Subgroup) || "all",
+          isPersonal: matchingHw.is_personal,
         }
       : undefined,
   };
 }
 
+function MiniAppSkeletonList(): React.JSX.Element {
+  return (
+    <div className="tg-lessons" data-testid="tg-skeleton-lessons" aria-busy="true">
+      {[1, 2, 3].map((item) => (
+        <div key={item} className="tg-skeleton-lesson">
+          <div className="tg-skeleton-time">
+            <span className="skeleton-bar" style={{ width: 44, height: 12 }} />
+            <span className="skeleton-bar" style={{ width: 34, height: 10 }} />
+          </div>
+          <div className="tg-skeleton-main">
+            <span className="skeleton-bar" style={{ width: "32%", height: 12 }} />
+            <span className="skeleton-bar" style={{ width: "74%", height: 18 }} />
+            <span className="skeleton-bar" style={{ width: "52%", height: 12 }} />
+            <span className="skeleton-bar" style={{ width: "44%", height: 28, marginTop: 4 }} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function TelegramMiniApp(): React.JSX.Element {
+  const today = useMemo(() => new Date(), []);
+  const defaultDayIndex = (today.getDay() + 6) % 7;
+
   const [status, setStatus] = useState<MiniAppStatus>("authenticating");
-  const [userName, setUserName] = useState("Студент");
+  const [userProfile, setUserProfile] = useState<MiniAppUser | null>(null);
   const [errorMessage, setErrorMessage] = useState("");
   const [initData, setInitData] = useState<string | null>(null);
   const [inviteNotice, setInviteNotice] = useState("");
-  const [dayIndex, setDayIndex] = useState(DEFAULT_DAY_INDEX);
-  const [realLessons, setRealLessons] = useState<Lesson[]>([]);
-  const [unboundHomeworks, setUnboundHomeworks] = useState<ApiHomework[]>([]);
+  const [weekOffset, setWeekOffset] = useState(0);
+  const [dayIndex, setDayIndex] = useState(defaultDayIndex);
+  const [parity, setParity] = useState<WeekParityFilter>(() => studyWeekParity(today));
+  const [subgroupFilter, setSubgroupFilter] = useState<Subgroup | "all">("all");
+  const [apiPairs, setApiPairs] = useState<ApiSchedulePair[]>([]);
+  const [homeworks, setHomeworks] = useState<ApiHomework[]>([]);
+  const [loadingLessons, setLoadingLessons] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [viewingLesson, setViewingLesson] = useState<Lesson | null>(null);
+  const [editorState, setEditorState] = useState<{
+    open: boolean;
+    initialData?: {
+      id?: string;
+      lessonId?: string;
+      subject?: string;
+      subgroup?: Subgroup | "all";
+      description?: string;
+      dueDate?: string;
+      isPersonal?: boolean;
+    } | null;
+  }>({ open: false, initialData: null });
+  const [pairEditorState, setPairEditorState] = useState<{
+    open: boolean;
+    initialPair: ApiSchedulePair | null;
+  }>({ open: false, initialPair: null });
+  const [moderatingHomework, setModeratingHomework] = useState<ApiHomework | null>(null);
+
   const touchStartX = useRef<number | null>(null);
 
+  const userName = userProfile?.display_name || "Студент";
+  const groupId = userProfile?.group_id ?? undefined;
+  const canManage = userProfile?.role
+    ? canManageHomework({
+        id: userProfile.id ?? "",
+        telegram_id: userProfile.telegram_id ?? 0,
+        role: userProfile.role,
+      })
+    : false;
+
   const loadLessons = useCallback(
-    async (groupId?: string | null, subgroup?: number | null): Promise<void> => {
+    async (nextGroupId?: string | null, subgroup?: number | null): Promise<void> => {
       setLoadError("");
+      setLoadingLessons(true);
       try {
-        const [pairs, homeworks] = await Promise.all([
+        const [pairs, loadedHomeworks] = await Promise.all([
           api.getWeekSchedule({
-            group_id: groupId || undefined,
+            group_id: nextGroupId || undefined,
             subgroup: subgroup || undefined,
           }),
           api.getHomeworks({
-            group_id: groupId || undefined,
+            group_id: nextGroupId || undefined,
             subgroup: subgroup || undefined,
           }),
         ]);
-        const pairIds = new Set(pairs.map((pair) => pair.id));
-        const boundIds = new Set(
-          homeworks
-            .filter(
-              (hw) =>
-                isApprovedGroupHomework(hw) &&
-                hw.schedule_pair_id &&
-                pairIds.has(hw.schedule_pair_id),
-            )
-            .map((hw) => hw.id),
-        );
-
-        setRealLessons(pairs.map((p) => mapApiPairToLesson(p, homeworks)));
-        setUnboundHomeworks(homeworks.filter((hw) => !boundIds.has(hw.id)));
+        setApiPairs(pairs);
+        setHomeworks(loadedHomeworks);
       } catch {
         setLoadError("Не удалось загрузить расписание. Потяните экран вниз, чтобы повторить.");
+      } finally {
+        setLoadingLessons(false);
       }
     },
     [],
@@ -252,8 +296,15 @@ export function TelegramMiniApp(): React.JSX.Element {
 
         const data = (await response.json()) as TelegramWebAppAuthResponse;
         if (!isMountedRef.current) return;
-        setUserName(data.user?.display_name || "Студент");
+        setUserProfile(data.user ?? null);
+        if (data.user?.subgroup_number === 1 || data.user?.subgroup_number === 2) {
+          setSubgroupFilter(data.user.subgroup_number);
+        }
         setStatus("ready");
+
+        if (data.user?.group_id === null) {
+          return;
+        }
 
         if (inviteFailedMessage) {
           setInviteNotice(`Приглашение не применено: ${inviteFailedMessage}`);
@@ -285,15 +336,19 @@ export function TelegramMiniApp(): React.JSX.Element {
     [loadLessons],
   );
 
-  /** Reuse a still-valid cookie session when Telegram sends no initData. */
   const restoreSession = useCallback(async (): Promise<boolean> => {
     const me = await api.getMe();
     if (!me) {
       return false;
     }
-    setUserName(me.display_name || "Студент");
+    setUserProfile(me);
+    if (me.subgroup_number === 1 || me.subgroup_number === 2) {
+      setSubgroupFilter(me.subgroup_number);
+    }
     setStatus("ready");
-    await loadLessons(me.group_id, me.subgroup_number);
+    if (me.group_id !== null) {
+      await loadLessons(me.group_id, me.subgroup_number);
+    }
     return true;
   }, [loadLessons]);
 
@@ -308,8 +363,6 @@ export function TelegramMiniApp(): React.JSX.Element {
 
       const webApp = getTelegramWebApp();
 
-      // The SDK is loaded on every route and reports `platform: "unknown"`
-      // when the page was not opened from Telegram.
       if (!webApp || webApp.platform === "unknown") {
         setErrorMessage(
           "Откройте Zeta внутри Telegram — Mini App авторизуется автоматически.",
@@ -343,7 +396,47 @@ export function TelegramMiniApp(): React.JSX.Element {
     };
   }, [authenticate, restoreSession]);
 
-  const selectedDay = miniAppDays[dayIndex];
+  const miniAppDays = useMemo(
+    () =>
+      buildWeekDays(today, weekOffset).map((day) => ({
+        isoDate: localIsoDate(day.date),
+        weekday: day.label,
+        dayName: day.dayName,
+        date: day.dayNumber,
+        label: `${day.dayName}, ${formatDayCaption(day.date)}`,
+      })),
+    [today, weekOffset],
+  );
+
+  const selectedDay = miniAppDays[dayIndex] ?? miniAppDays[0];
+
+  const realLessons = useMemo(() => {
+    return apiPairs
+      .filter((pair) => pairMatchesParity(pair, parity))
+      .filter(
+        (pair) =>
+          subgroupFilter === "all" ||
+          !pair.subgroup ||
+          pair.subgroup === subgroupFilter,
+      )
+      .map((pair) => mapApiPairToLesson(pair, homeworks));
+  }, [apiPairs, homeworks, parity, subgroupFilter]);
+
+  const unboundHomeworks = useMemo(() => {
+    const pairIds = new Set(apiPairs.map((pair) => pair.id));
+    const boundIds = new Set(
+      homeworks
+        .filter(
+          (hw) =>
+            isApprovedGroupHomework(hw) &&
+            hw.schedule_pair_id &&
+            pairIds.has(hw.schedule_pair_id),
+        )
+        .map((hw) => hw.id),
+    );
+    return homeworks.filter((hw) => !boundIds.has(hw.id));
+  }, [apiPairs, homeworks]);
+
   const dayLessons = useMemo(
     () => realLessons.filter((lesson) => lesson.dayLabel === selectedDay.dayName),
     [realLessons, selectedDay.dayName],
@@ -364,10 +457,11 @@ export function TelegramMiniApp(): React.JSX.Element {
     };
   }
 
-  function moveDay(delta: number): void {
-    setDayIndex((current) =>
-      Math.min(miniAppDays.length - 1, Math.max(0, current + delta)),
-    );
+  function moveDay(delta: -1 | 1): void {
+    const next = stepDay(selectedDay.dayName, weekOffset, delta);
+    const nextIdx = miniAppDays.findIndex((d) => d.dayName === next.dayName);
+    setWeekOffset(next.weekOffset);
+    setDayIndex(nextIdx >= 0 ? nextIdx : 0);
   }
 
   function handleTouchStart(event: TouchEvent<HTMLElement>): void {
@@ -391,7 +485,107 @@ export function TelegramMiniApp(): React.JSX.Element {
     moveDay(delta > 0 ? 1 : -1);
   }
 
-  if (status !== "ready") {
+  async function refreshData(): Promise<void> {
+    await loadLessons(
+      groupId,
+      subgroupFilter === "all" ? undefined : subgroupFilter,
+    );
+  }
+
+  async function handleSaveHomework(draft: HomeworkDraft): Promise<void> {
+    const subgroupVal =
+      draft.subgroup === "all" || draft.subgroup === undefined ? null : draft.subgroup;
+    const deadlineIso = deadlineToIso(draft.dueDate);
+
+    if (draft.id) {
+      await api.updateHomework(draft.id, {
+        title: draft.subject || "Домашнее задание",
+        description: draft.description,
+        subject: draft.subject,
+        deadline: deadlineIso,
+        subgroup: subgroupVal,
+        is_personal: draft.isPersonal,
+      });
+    } else {
+      await api.createHomework({
+        group_id: groupId || "",
+        schedule_pair_id: draft.lessonId || undefined,
+        title: draft.subject || "Домашнее задание",
+        description: draft.description,
+        subject: draft.subject,
+        deadline: deadlineIso,
+        subgroup: subgroupVal,
+        is_personal: draft.isPersonal ?? !canManage,
+      });
+    }
+    setEditorState({ open: false, initialData: null });
+    await refreshData();
+  }
+
+  async function handleDeleteHomework(homeworkId: string): Promise<void> {
+    await api.deleteHomework(homeworkId);
+    setEditorState({ open: false, initialData: null });
+    await refreshData();
+  }
+
+  async function handleSavePair(
+    data: ApiSchedulePairCreate | ApiSchedulePairUpdate,
+    pairId?: string,
+  ): Promise<void> {
+    if (pairId) {
+      await api.updateSchedulePair(pairId, data as ApiSchedulePairUpdate);
+    } else {
+      await api.createSchedulePair(data as ApiSchedulePairCreate);
+    }
+    setPairEditorState({ open: false, initialPair: null });
+    await refreshData();
+  }
+
+  async function handleDeletePair(pairId: string): Promise<void> {
+    await api.deleteSchedulePair(pairId);
+    setPairEditorState({ open: false, initialPair: null });
+    await refreshData();
+  }
+
+  async function handleModerateHomework(
+    homeworkId: string,
+    data: {
+      action: "approve" | "reject";
+      moderation_comment?: string;
+      title?: string;
+      description?: string;
+      deadline?: string | null;
+      subgroup?: number | null;
+      subject?: string;
+    },
+  ): Promise<void> {
+    await api.moderateHomework(homeworkId, data);
+    setModeratingHomework(null);
+    await refreshData();
+  }
+
+  if (status === "authenticating") {
+    return (
+      <div className="tg-app">
+        <header className="tg-app-header">
+          <div className="tg-app-brand">
+            <span className="brand-mark" aria-hidden="true">
+              <Send size={16} />
+            </span>
+            <span>Zeta</span>
+          </div>
+        </header>
+        <main className="tg-app-main">
+          <div className="tg-day-panel" role="status">
+            <p className="eyebrow">Загрузка профиля Telegram...</p>
+            <MiniAppSkeletonList />
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (status === "error") {
     return (
       <div className="tg-app tg-app-status">
         <div className="tg-app-brand">
@@ -401,26 +595,38 @@ export function TelegramMiniApp(): React.JSX.Element {
           <span>Zeta</span>
         </div>
 
-        {status === "authenticating" ? (
-          <div className="tg-state" role="status">
-            <LoaderCircle className="spin" size={28} />
-            <p>Проверяем данные Telegram и настраиваем профиль.</p>
+        <div className="tg-state" role="alert">
+          <AlertCircle size={24} />
+          <p>{errorMessage}</p>
+          {initData ? (
+            <button
+              className="button button-secondary"
+              type="button"
+              onClick={() => void authenticate(initData)}
+            >
+              Повторить
+            </button>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
+  if (userProfile?.group_id === null) {
+    return (
+      <div className="tg-app">
+        <header className="tg-app-header">
+          <div className="tg-app-brand">
+            <span className="brand-mark" aria-hidden="true">
+              <Send size={16} />
+            </span>
+            <span>Zeta</span>
           </div>
-        ) : (
-          <div className="tg-state" role="alert">
-            <AlertCircle size={24} />
-            <p>{errorMessage}</p>
-            {initData ? (
-              <button
-                className="button button-secondary"
-                type="button"
-                onClick={() => void authenticate(initData)}
-              >
-                Повторить
-              </button>
-            ) : null}
-          </div>
-        )}
+          <span className="tg-app-user">{userName}</span>
+        </header>
+        <main className="tg-app-main">
+          <OnboardingCard />
+        </main>
       </div>
     );
   }
@@ -475,6 +681,56 @@ export function TelegramMiniApp(): React.JSX.Element {
       ) : null}
 
       <main className="tg-app-main">
+        <div className="tg-toolbar">
+          <div className="segmented-control" role="group" aria-label="Чётность недели">
+            <button
+              className={parity === "all" ? "is-active" : ""}
+              type="button"
+              onClick={() => setParity("all")}
+            >
+              Все
+            </button>
+            <button
+              className={parity === "numerator" ? "is-active" : ""}
+              type="button"
+              onClick={() => setParity("numerator")}
+            >
+              Числитель
+            </button>
+            <button
+              className={parity === "denominator" ? "is-active" : ""}
+              type="button"
+              onClick={() => setParity("denominator")}
+            >
+              Знаменатель
+            </button>
+          </div>
+
+          <div className="segmented-control" role="group" aria-label="Подгруппа">
+            <button
+              className={subgroupFilter === "all" ? "is-active" : ""}
+              type="button"
+              onClick={() => setSubgroupFilter("all")}
+            >
+              Все
+            </button>
+            <button
+              className={subgroupFilter === 1 ? "is-active" : ""}
+              type="button"
+              onClick={() => setSubgroupFilter(1)}
+            >
+              Подгруппа 1
+            </button>
+            <button
+              className={subgroupFilter === 2 ? "is-active" : ""}
+              type="button"
+              onClick={() => setSubgroupFilter(2)}
+            >
+              Подгруппа 2
+            </button>
+          </div>
+        </div>
+
         <div className="tg-app-days" role="group" aria-label="Дни недели">
           {miniAppDays.map((day, index) => (
             <button
@@ -511,7 +767,6 @@ export function TelegramMiniApp(): React.JSX.Element {
                 className="icon-button"
                 type="button"
                 aria-label="Предыдущий день"
-                disabled={dayIndex === 0}
                 onClick={() => moveDay(-1)}
               >
                 <ChevronLeft size={18} strokeWidth={1.8} />
@@ -520,7 +775,6 @@ export function TelegramMiniApp(): React.JSX.Element {
                 className="icon-button"
                 type="button"
                 aria-label="Следующий день"
-                disabled={dayIndex === miniAppDays.length - 1}
                 onClick={() => moveDay(1)}
               >
                 <ChevronRight size={18} strokeWidth={1.8} />
@@ -528,30 +782,102 @@ export function TelegramMiniApp(): React.JSX.Element {
             </div>
           </header>
 
+          <div className="tg-actions-bar">
+            <button
+              type="button"
+              className="button button-primary"
+              onClick={() =>
+                setEditorState({
+                  open: true,
+                  initialData: { isPersonal: !canManage },
+                })
+              }
+            >
+              <Plus size={16} />
+              Добавить ДЗ
+            </button>
+            {canManage ? (
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() =>
+                  setPairEditorState({ open: true, initialPair: null })
+                }
+              >
+                <Plus size={16} />
+                Добавить пару
+              </button>
+            ) : null}
+          </div>
+
           {loadError ? (
-            <div className="tg-empty-state" role="alert">
+            <div className="tg-empty" role="alert">
               <p>{loadError}</p>
             </div>
           ) : null}
 
-          <div className="cards-stack">
-            {dayLessons.length ? (
-              dayLessons.map((lesson) => (
-                <LessonCard
-                  key={lesson.id}
-                  lesson={lesson}
-                  onViewHomework={setViewingLesson}
-                />
-              ))
-            ) : (
-              <div className="tg-empty-state">
-                <p>На этот день занятий не запланировано</p>
-              </div>
-            )}
-          </div>
+          {loadingLessons ? (
+            <MiniAppSkeletonList />
+          ) : (
+            <div className="tg-lessons">
+              {dayLessons.length ? (
+                dayLessons.map((lesson) => (
+                  <LessonCard
+                    key={lesson.id}
+                    lesson={lesson}
+                    canManage={canManage}
+                    onViewHomework={setViewingLesson}
+                    onAddHomework={(target) =>
+                      setEditorState({
+                        open: true,
+                        initialData: {
+                          lessonId: target.id,
+                          subject: target.subject,
+                          subgroup: target.subgroup,
+                          isPersonal: !canManage,
+                        },
+                      })
+                    }
+                    onEditHomework={(target) =>
+                      setEditorState({
+                        open: true,
+                        initialData: target.homework
+                          ? {
+                              id: target.homework.id,
+                              lessonId: target.id,
+                              subject: target.subject,
+                              subgroup: target.homework.subgroup,
+                              description: target.homework.description,
+                              dueDate: target.homework.dueDate,
+                              isPersonal: target.homework.isPersonal,
+                            }
+                          : null,
+                      })
+                    }
+                    onEditPair={
+                      canManage
+                        ? (target) => {
+                            const matched =
+                              apiPairs.find((p) => p.id === target.id) ?? null;
+                            setPairEditorState({
+                              open: true,
+                              initialPair: matched,
+                            });
+                          }
+                        : undefined
+                    }
+                  />
+                ))
+              ) : (
+                <div className="tg-empty">
+                  <p>На этот день занятий не запланировано</p>
+                </div>
+              )}
+            </div>
+          )}
 
-          {unboundHomeworks.length ? (
-            <section className="cards-stack" aria-label="Задания без пары">
+          {!loadingLessons && unboundHomeworks.length ? (
+            <section className="tg-lessons" aria-label="Задания без пары" style={{ marginTop: 16 }}>
               <h2>Без привязки к паре</h2>
               {unboundHomeworks.map((homework) => (
                 <article key={homework.id} className="lesson-card">
@@ -577,6 +903,17 @@ export function TelegramMiniApp(): React.JSX.Element {
                         Причина: {homework.moderation_comment}
                       </p>
                     ) : null}
+                    {canManage && homework.status === "pending_approval" ? (
+                      <div style={{ marginTop: 8 }}>
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          onClick={() => setModeratingHomework(homework)}
+                        >
+                          Проверить
+                        </button>
+                      </div>
+                    ) : null}
                   </div>
                 </article>
               ))}
@@ -591,6 +928,33 @@ export function TelegramMiniApp(): React.JSX.Element {
           onClose={() => setViewingLesson(null)}
         />
       ) : null}
+
+      <HomeworkEditor
+        open={editorState.open}
+        lessons={realLessons}
+        initialData={editorState.initialData}
+        lockPersonal={!canManage}
+        onClose={() => setEditorState({ open: false, initialData: null })}
+        onSave={handleSaveHomework}
+        onDelete={handleDeleteHomework}
+      />
+
+      <SchedulePairEditor
+        open={pairEditorState.open}
+        initialDay={selectedDay.dayName}
+        initialPair={pairEditorState.initialPair}
+        groupId={groupId}
+        onClose={() => setPairEditorState({ open: false, initialPair: null })}
+        onSave={handleSavePair}
+        onDelete={handleDeletePair}
+      />
+
+      <HomeworkModerationModal
+        open={Boolean(moderatingHomework)}
+        homework={moderatingHomework}
+        onClose={() => setModeratingHomework(null)}
+        onModerate={handleModerateHomework}
+      />
     </div>
   );
 }

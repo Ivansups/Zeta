@@ -22,12 +22,14 @@ export const DAY_RU_TO_EN: Record<string, DayOfWeek> = {
   четверг: "thursday",
   пятница: "friday",
   суббота: "saturday",
+  воскресенье: "sunday",
   monday: "monday",
   tuesday: "tuesday",
   wednesday: "wednesday",
   thursday: "thursday",
   friday: "friday",
   saturday: "saturday",
+  sunday: "sunday",
 };
 
 export const DAY_EN_TO_RU: Record<DayOfWeek, string> = {
@@ -37,6 +39,7 @@ export const DAY_EN_TO_RU: Record<DayOfWeek, string> = {
   thursday: "Четверг",
   friday: "Пятница",
   saturday: "Суббота",
+  sunday: "Воскресенье",
 };
 
 export function mapApiUserToUser(apiUser: ApiUserResponse): User {
@@ -92,12 +95,12 @@ export function mapApiHomeworkToItem(hw: ApiHomeworkItem): HomeworkItem {
     if (parts.length === 3 && !isNaN(parts[0]) && !isNaN(parts[1]) && !isNaN(parts[2])) {
       const utcDate = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
       const dayIdx = utcDate.getUTCDay();
-      const map: DayOfWeek[] = ["monday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+      const map: DayOfWeek[] = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
       day = map[dayIdx] || "monday";
     } else {
       const d = new Date(hw.deadline);
       const dayIdx = d.getDay();
-      const map: DayOfWeek[] = ["monday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+      const map: DayOfWeek[] = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
       day = map[dayIdx] || "monday";
     }
   }
@@ -272,16 +275,21 @@ export const api = {
     }
   },
 
-  async getSchedule(day: DayOfWeek, subgroup: Subgroup): Promise<SchedulePair[]> {
+  async getSchedule(
+    day: DayOfWeek,
+    subgroup: Subgroup,
+    weekParity?: "numerator" | "denominator",
+  ): Promise<SchedulePair[]> {
     try {
       const dayRu = DAY_EN_TO_RU[day] || "Понедельник";
       const cachedUser = await tokenStorage.getCachedUser();
       const groupParam = cachedUser?.groupId
         ? `group_id=${encodeURIComponent(cachedUser.groupId)}`
         : `group_name=${encodeURIComponent(cachedUser?.groupName || "ИУ5-11Б")}`;
+      const parityParam = weekParity ? `&week_parity=${encodeURIComponent(weekParity)}` : "";
 
       const pairs = await this.request<ApiSchedulePair[]>(
-        `/schedule/day?day=${encodeURIComponent(dayRu)}&subgroup=${subgroup}&${groupParam}`,
+        `/schedule/day?day=${encodeURIComponent(dayRu)}&subgroup=${subgroup}&${groupParam}${parityParam}`,
         { method: "GET" }
       );
       return pairs.map(mapApiSchedulePairToPair);
@@ -289,6 +297,14 @@ export const api = {
       // Fallback на мок при недоступности бэкенда
       return MOCK_SCHEDULE.filter((pair) => {
         if (pair.day !== day) {
+          return false;
+        }
+        if (
+          weekParity &&
+          pair.weekParity &&
+          pair.weekParity !== "both" &&
+          pair.weekParity !== weekParity
+        ) {
           return false;
         }
         return pair.subgroup === undefined || pair.subgroup === subgroup;

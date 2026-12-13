@@ -209,9 +209,9 @@ function LoginForm(): React.JSX.Element {
         ) : null}
 
         {state === "confirmed" ? (
-          <>
+          <div className="login-success">
             <div className="login-icon success">
-              <Check size={30} />
+              <Check size={28} />
             </div>
             <p className="eyebrow">Готово</p>
             <h1>Вы вошли</h1>
@@ -234,10 +234,10 @@ function LoginForm(): React.JSX.Element {
                 window.location.href = destination;
               }}
             >
-              {inviteToken ? "Перейти к приглашению" : "Открыть расписание"}
+              <span>{inviteToken ? "Перейти к приглашению" : "Открыть расписание"}</span>
               <ArrowRight size={18} />
             </Link>
-          </>
+          </div>
         ) : null}
       </section>
 

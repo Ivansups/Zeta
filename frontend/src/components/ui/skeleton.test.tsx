@@ -21,8 +21,11 @@ describe("Skeleton components", () => {
   );
 
   it("renders ScheduleSkeleton with accessible busy status", () => {
-    render(<ScheduleSkeleton />);
+    const { container } = render(<ScheduleSkeleton />);
     expect(screen.getByRole("status")).toHaveAttribute("aria-busy", "true");
+    expect(container.querySelector(".skeleton-toolbar")).toBeInTheDocument();
+    expect(container.querySelector(".skeleton-week-strip")).toBeInTheDocument();
+    expect(container.querySelectorAll(".skeleton-lesson-card")).toHaveLength(3);
   });
 
   it("renders HomeworkSkeleton with accessible busy status", () => {

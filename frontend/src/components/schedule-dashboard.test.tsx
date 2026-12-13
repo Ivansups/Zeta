@@ -734,4 +734,37 @@ describe("ScheduleDashboard", () => {
     const payload = mockedApi.createHomework.mock.calls[0][0];
     expect(payload).not.toHaveProperty("schedule_pair_id");
   });
+
+  it("navigates across week boundaries with prev/next day controls and resets to today", async () => {
+    const user = userEvent.setup();
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
+
+    await screen.findAllByText("Математический анализ");
+
+    const sundayBtn = screen.getByRole("button", { name: /^Воскресенье / });
+    await user.click(sundayBtn);
+
+    const nextDayBtn = screen.getByRole("button", { name: "Следующий день" });
+    await user.click(nextDayBtn);
+
+    const nextWeekMonday = addDays(
+      today,
+      -((today.getDay() + 6) % 7) + 7,
+    );
+    expect(
+      screen.getByRole("button", { name: `Понедельник ${nextWeekMonday.getDate()}` }),
+    ).toHaveAttribute("aria-pressed", "true");
+
+    const prevDayBtn = screen.getByRole("button", { name: "Предыдущий день" });
+    await user.click(prevDayBtn);
+    expect(
+      screen.getByRole("button", { name: /^Воскресенье / }),
+    ).toHaveAttribute("aria-pressed", "true");
+
+    const todayBtn = screen.getByRole("button", { name: "Сегодня" });
+    await user.click(todayBtn);
+    expect(
+      screen.getByRole("button", { name: new RegExp(`^${currentDayName(today)} `) }),
+    ).toHaveAttribute("aria-pressed", "true");
+  });
 });
