@@ -768,7 +768,7 @@ async def test_parse_homework_preview_for_authenticated_elder(
 
 
 @pytest.mark.asyncio
-async def test_parse_homework_preview_forbidden_for_student(
+async def test_parse_homework_preview_allowed_for_student(
     client: AsyncClient, db_session: AsyncSession, test_settings: Settings
 ) -> None:
     group = await _create_group(db_session, "CS-803")
@@ -786,7 +786,8 @@ async def test_parse_homework_preview_forbidden_for_student(
         json={"text": "ДЗ по питону: лаба 3"},
     )
 
-    assert resp.status_code == 403
+    assert resp.status_code == 200
+    assert resp.json()["description"]
 
 
 @pytest.mark.asyncio
