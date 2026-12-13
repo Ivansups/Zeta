@@ -3252,7 +3252,7 @@ textarea.input-text {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 4px 4px 12px;
+  padding: 4px 0 12px;
 }
 
 .tg-app-user {
@@ -3369,6 +3369,11 @@ textarea.input-text {
   flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 12px;
+}
+
+.tg-toolbar .segmented-control {
+  width: 100%;
+  grid-auto-columns: minmax(0, 1fr);
 }
 
 
