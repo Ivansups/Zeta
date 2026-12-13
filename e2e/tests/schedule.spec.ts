@@ -46,7 +46,7 @@ test.describe("schedule dashboard", () => {
       page.getByRole("heading", { name: "Управление группой", level: 1 }),
     ).toBeVisible();
 
-    await nav.getByRole("link", { name: "Настройки" }).click();
+    await nav.getByRole("link", { name: "Настройки", exact: true }).click();
     await expect(page).toHaveURL(/\/settings$/);
     await expect(
       page.getByRole("heading", { name: "Настройки", level: 1 }),
