@@ -29,7 +29,9 @@ def test_format_draft_card_contains_all_fields_and_escapes_html() -> None:
 
     text = format_draft_card(draft)
 
-    assert "Черновик" in text
+    assert "Предпросмотр" in text
+    assert "Предмет:" in text
+    assert "Срок сдачи:" in text
     assert "Матан &lt;b&gt;" in text
     assert "Номер 12 &amp; 13" in text
     assert "18.11.2026" in text
@@ -47,9 +49,9 @@ def test_format_draft_card_handles_missing_optional_fields() -> None:
     text = format_draft_card(draft)
 
     assert "Физика" in text
-    assert "Дата" not in text
-    assert "Пара" not in text
-    assert "Подгруппа" not in text
+    assert "Срок сдачи:</b> не указан" in text
+    assert "Подгруппа:</b> Вся группа" in text
+    assert "Пара:" not in text
 
 
 def test_format_confirmation_contains_subject_and_slot() -> None:

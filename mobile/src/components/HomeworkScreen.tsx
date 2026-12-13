@@ -16,6 +16,7 @@ import {
   canManageHomework,
 } from "../lib/roles";
 import { HomeworkFormModal } from "./HomeworkFormModal";
+import { HomeworkSkeleton } from "./Skeleton";
 
 const DAY_LABELS: Record<DayOfWeek, string> = {
   monday: "Пн",
@@ -24,6 +25,7 @@ const DAY_LABELS: Record<DayOfWeek, string> = {
   thursday: "Чт",
   friday: "Пт",
   saturday: "Сб",
+  sunday: "Вс",
 };
 
 const STATUS_BADGE: Record<string, { label: string; tone: "pending" | "rejected" | "recalled" }> = {
@@ -159,9 +161,7 @@ export function HomeworkScreen({
           </Text>
         </View>
       ) : loading ? (
-        <View style={styles.emptyContainer}>
-          <Text style={styles.emptySubtitle}>Загрузка заданий...</Text>
-        </View>
+        <HomeworkSkeleton />
       ) : homeworks.length === 0 ? (
         <View style={styles.emptyContainer}>
           <Text style={styles.emptyIcon}>🎉</Text>

@@ -21,6 +21,15 @@ export function ScheduleSkeleton(): React.JSX.Element {
       aria-busy="true"
       aria-label="Загрузка расписания"
     >
+      <div className="skeleton-toolbar" aria-hidden="true">
+        <SkeletonBlock className="skeleton-w-140 skeleton-h-lg" />
+        <SkeletonBlock className="skeleton-w-120 skeleton-h-lg" />
+      </div>
+      <div className="skeleton-week-strip" aria-hidden="true">
+        {[0, 1, 2, 3, 4, 5, 6].map((day) => (
+          <SkeletonBlock className="skeleton-day-pill" key={day} />
+        ))}
+      </div>
       {[0, 1, 2].map((idx) => (
         <div className="skeleton-card skeleton-lesson-card" key={idx}>
           <div className="skeleton-time-col">
@@ -31,6 +40,7 @@ export function ScheduleSkeleton(): React.JSX.Element {
             <SkeletonBlock className="skeleton-w-80 skeleton-h-sm" />
             <SkeletonBlock className="skeleton-w-60p skeleton-h-lg" />
             <SkeletonBlock className="skeleton-w-45p" />
+            <SkeletonBlock className="skeleton-w-60p skeleton-h-md" />
           </div>
         </div>
       ))}

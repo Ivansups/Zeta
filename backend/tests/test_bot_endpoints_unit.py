@@ -236,3 +236,106 @@ async def test_llm_ask_endpoint() -> None:
             assert isinstance(data["items"], list)
     finally:
         app.dependency_overrides.pop(get_session, None)
+
+
+@pytest.mark.asyncio
+async def test_llm_ask_rejects_empty_or_oversized_question() -> None:
+    app.dependency_overrides[get_session] = lambda: AsyncMock()
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            empty_resp = await client.post(
+                "/llm/ask",
+                json={"telegram_id": 444555666, "question": ""},
+            )
+            long_resp = await client.post(
+                "/llm/ask",
+                json={"telegram_id": 444555666, "question": "a" * 1001},
+            )
+        assert empty_resp.status_code == 422
+        assert long_resp.status_code == 422
+    finally:
+        app.dependency_overrides.pop(get_session, None)
+
+
+@pytest.mark.asyncio
+async def test_llm_ask_scopes_homework_to_user_subgroup() -> None:
+    mock_session = AsyncMock()
+    group_id = uuid.uuid4()
+    student_user = User(
+        id=uuid.uuid4(),
+        telegram_id=444555666,
+        role=RoleEnum.STUDENT.value,
+        group_id=group_id,
+        subgroup_number=2,
+    )
+
+    mock_user_res = MagicMock()
+    mock_user_res.scalar_one_or_none.return_value = student_user
+    mock_hw_res = MagicMock()
+    mock_hw_res.scalars.return_value.all.return_value = []
+    mock_session.execute.side_effect = [mock_user_res, mock_hw_res]
+
+    app.dependency_overrides[get_session] = lambda: mock_session
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.post(
+                "/llm/ask",
+                json={"telegram_id": 444555666, "question": "Что задали?"},
+            )
+            assert resp.status_code == 200
+            hw_stmt = mock_session.execute.call_args_list[1].args[0]
+            compiled = str(hw_stmt.compile(compile_kwargs={"literal_binds": True}))
+            where_clause = compiled.split("WHERE", 1)[1]
+            assert "homeworks.subgroup IS NULL" in where_clause
+            assert "homeworks.subgroup = 2" in where_clause
+    finally:
+        app.dependency_overrides.pop(get_session, None)
+
+
+@pytest.mark.asyncio
+async def test_llm_ask_returns_iso_deadline_for_bot_client() -> None:
+    from datetime import UTC, datetime
+
+    from backend.homework.models import Homework
+
+    mock_session = AsyncMock()
+    group_id = uuid.uuid4()
+    student_user = User(
+        id=uuid.uuid4(),
+        telegram_id=444555666,
+        role=RoleEnum.STUDENT.value,
+        group_id=group_id,
+    )
+    hw = Homework(
+        id=uuid.uuid4(),
+        group_id=group_id,
+        title="Матан",
+        subject="Математический анализ",
+        description="Номера 1–5",
+        deadline=datetime(2026, 12, 20, 12, 0, tzinfo=UTC),
+        is_personal=False,
+        status="approved",
+    )
+
+    mock_user_res = MagicMock()
+    mock_user_res.scalar_one_or_none.return_value = student_user
+    mock_hw_res = MagicMock()
+    mock_hw_res.scalars.return_value.all.return_value = [hw]
+    mock_session.execute.side_effect = [mock_user_res, mock_hw_res]
+
+    app.dependency_overrides[get_session] = lambda: mock_session
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.post(
+                "/llm/ask",
+                json={"telegram_id": 444555666, "question": "Что задали?"},
+            )
+            assert resp.status_code == 200
+            deadline_str = resp.json()["items"][0]["deadline"]
+            parsed = datetime.fromisoformat(deadline_str)
+            assert parsed.year == 2026 and parsed.month == 12 and parsed.day == 20
+    finally:
+        app.dependency_overrides.pop(get_session, None)

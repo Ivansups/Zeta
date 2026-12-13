@@ -62,3 +62,53 @@ export function currentStudyWeek(date: Date): number {
 export function studyWeekParity(date: Date): "numerator" | "denominator" {
   return currentStudyWeek(date) % 2 === 1 ? "numerator" : "denominator";
 }
+
+export interface WeekDayInfo {
+  dayName: (typeof WEEK_DAYS)[number];
+  date: Date;
+  label: string;
+  dayNumber: number;
+  isToday: boolean;
+}
+
+/** Returns the Monday of the week at `weekOffset` relative to `reference`. */
+export function weekMonday(reference: Date, weekOffset = 0): Date {
+  const monday = addDays(reference, -((reference.getDay() + 6) % 7));
+  return weekOffset === 0 ? monday : addDays(monday, weekOffset * 7);
+}
+
+/** Builds the 7-day strip (Mon–Sun) for the week at `weekOffset` relative to `reference`. */
+export function buildWeekDays(reference: Date, weekOffset = 0): WeekDayInfo[] {
+  const monday = weekMonday(reference, weekOffset);
+  return WEEK_DAYS.map((dayName, index) => {
+    const date = addDays(monday, index);
+    return {
+      dayName,
+      date,
+      label: shortDayName(date),
+      dayNumber: date.getDate(),
+      isToday:
+        date.getFullYear() === reference.getFullYear() &&
+        date.getMonth() === reference.getMonth() &&
+        date.getDate() === reference.getDate(),
+    };
+  });
+}
+
+/** Steps one day forward or backward, crossing week boundaries when needed. */
+export function stepDay(
+  currentDay: string,
+  currentWeekOffset: number,
+  delta: -1 | 1,
+): { dayName: (typeof WEEK_DAYS)[number]; weekOffset: number } {
+  const idx = WEEK_DAYS.indexOf(currentDay as (typeof WEEK_DAYS)[number]);
+  const safeIdx = idx === -1 ? 0 : idx;
+  const nextIdx = safeIdx + delta;
+  if (nextIdx < 0) {
+    return { dayName: WEEK_DAYS[6], weekOffset: currentWeekOffset - 1 };
+  }
+  if (nextIdx >= WEEK_DAYS.length) {
+    return { dayName: WEEK_DAYS[0], weekOffset: currentWeekOffset + 1 };
+  }
+  return { dayName: WEEK_DAYS[nextIdx], weekOffset: currentWeekOffset };
+}

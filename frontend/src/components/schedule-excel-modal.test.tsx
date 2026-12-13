@@ -574,4 +574,53 @@ describe("ScheduleExcelModal", () => {
       screen.getByText("На этот день ничего не распознано"),
     ).toBeInTheDocument();
   });
+
+  it("highlights LLM-parsed lessons and shows LLM count in summary", async () => {
+    const user = userEvent.setup();
+    mockedApi.parseScheduleWorkbook.mockResolvedValue({
+      lessons: [
+        {
+          course: 1,
+          direction: "ИБ",
+          group: "11 группа",
+          day_of_week: "Понедельник",
+          pair_number: 1,
+          start_time: "09:00",
+          end_time: "10:30",
+          subject: "Дискретная математика",
+          teacher: "Петров П.П.",
+          room: "305",
+          lesson_type: "practice",
+          week_parity: "both",
+          is_online: false,
+          subgroup: null,
+          notes: [],
+          parsed_by: "llm",
+        },
+      ],
+      unresolved_cells: [],
+      total_cells_processed: 1,
+      regex_parsed_count: 0,
+      llm_parsed_count: 1,
+      unresolved_count: 0,
+    });
+
+    render(
+      <ScheduleExcelModal
+        open={true}
+        onClose={onClose}
+        onImportComplete={onImportComplete}
+      />,
+    );
+
+    uploadFile();
+    await screen.findByLabelText("Группа");
+    await user.click(
+      screen.getByRole("button", { name: "Разобрать выбранную группу" }),
+    );
+
+    expect(await screen.findByText("Распознано ИИ")).toBeInTheDocument();
+    const table = await screen.findByRole("table", { name: "Распознанные пары" });
+    expect(within(table).getByText("ИИ")).toBeInTheDocument();
+  });
 });

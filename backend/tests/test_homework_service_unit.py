@@ -207,14 +207,15 @@ async def test_elder_can_delete_own_group_homework() -> None:
 
 
 @pytest.mark.asyncio
-async def test_confirm_draft_forbidden_for_student() -> None:
+async def test_confirm_draft_forbidden_for_foreign_student() -> None:
     group_id = uuid.uuid4()
-    student = _user(RoleEnum.STUDENT.value, group_id=group_id)
+    owner = _user(RoleEnum.STUDENT.value, group_id=group_id)
+    other_student = _user(RoleEnum.STUDENT.value, group_id=group_id)
 
     draft = HomeworkDraft(
         id=uuid.uuid4(),
         group_id=group_id,
-        created_by_id=student.id,
+        created_by_id=owner.id,
         subject="Математика",
         description="Стр 10",
         deadline=_now() + timedelta(days=2),
@@ -228,7 +229,7 @@ async def test_confirm_draft_forbidden_for_student() -> None:
 
     service = HomeworkService(session=mock_session)
     with pytest.raises(HTTPException) as exc_info:
-        await service.confirm_draft(user=student, draft_id=str(draft.id))
+        await service.confirm_draft(user=other_student, draft_id=str(draft.id))
 
     assert exc_info.value.status_code == 403
 

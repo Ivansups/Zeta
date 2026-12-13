@@ -15,11 +15,11 @@ def build_draft_keyboard(draft_id: str) -> InlineKeyboardMarkup:
             ],
             [
                 InlineKeyboardButton(
-                    text="✏️ Редактировать",
+                    text="✏️ Переписать",
                     callback_data=f"draft:edit:{draft_id}",
                 ),
                 InlineKeyboardButton(
-                    text="❌ Отмена",
+                    text="❌ Отменить",
                     callback_data=f"draft:cancel:{draft_id}",
                 ),
             ],

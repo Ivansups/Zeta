@@ -268,4 +268,26 @@ describe("HomeworkScreen", () => {
       expect(screen.getByText("Ошибка сервера: 500")).toBeTruthy();
     });
   });
+
+  it("renders proportionally sized homework skeletons while loading", async () => {
+    let resolveHomeworks!: (value: HomeworkItem[]) => void;
+    jest.mocked(api.getHomeworks).mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveHomeworks = resolve;
+      }),
+    );
+
+    await render(<HomeworkScreen user={elder} subgroup={1} />);
+
+    expect(screen.getByTestId("homework-skeleton")).toBeTruthy();
+    expect(screen.getAllByTestId("homework-skeleton-card").length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText("Загрузка заданий...")).toBeNull();
+
+    resolveHomeworks([homework]);
+
+    await waitFor(() => {
+      expect(screen.queryByTestId("homework-skeleton")).toBeNull();
+      expect(screen.getByText("Тестовая тема")).toBeTruthy();
+    });
+  });
 });

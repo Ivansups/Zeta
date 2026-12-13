@@ -8,7 +8,7 @@ import App from "./App";
 const WAIT_OPTS = { timeout: 5000 };
 
 async function loginAsMockStudent(): Promise<void> {
-  fireEvent.press(screen.getByTestId("login-button"));
+  await fireEvent.press(screen.getByTestId("login-button"));
   await waitFor(() => {
     expect(screen.getByText(/Группа ИУ5-11Б/)).toBeTruthy();
   }, WAIT_OPTS);
@@ -32,14 +32,19 @@ describe("Mobile App (Zeta) - Iteration 1 & 2", () => {
     await render(<App />);
 
     const loginButton = screen.getByTestId("login-button");
-    fireEvent.press(loginButton);
+    await fireEvent.press(loginButton);
 
     await waitFor(() => {
       expect(screen.getByText(/Группа ИУ5-11Б/)).toBeTruthy();
       expect(screen.getByText(/Иван Иванов/)).toBeTruthy();
     }, WAIT_OPTS);
 
-    // Расписание по умолчанию на понедельник
+    // Переключаемся на понедельник (в демо-расписании пары заполнены с Пн по Пт)
+    await waitFor(() => {
+      expect(screen.getByTestId("day-btn-monday")).toBeTruthy();
+    }, WAIT_OPTS);
+    await fireEvent.press(screen.getByTestId("day-btn-monday"));
+
     await waitFor(() => {
       expect(screen.getByText("Математический анализ")).toBeTruthy();
       expect(screen.getByText("Программирование на C++ (Лаб)")).toBeTruthy();
@@ -50,10 +55,11 @@ describe("Mobile App (Zeta) - Iteration 1 & 2", () => {
     await render(<App />);
 
     await loginAsMockStudent();
+    await fireEvent.press(screen.getByTestId("day-btn-monday"));
 
     // Переключаем на подгруппу 2
     const subgroup2Btn = screen.getByTestId("subgroup-btn-2");
-    fireEvent.press(subgroup2Btn);
+    await fireEvent.press(subgroup2Btn);
 
     await waitFor(() => {
       // Для подгруппы 2 вместо C++ должен быть Иностранный язык
@@ -66,6 +72,7 @@ describe("Mobile App (Zeta) - Iteration 1 & 2", () => {
     await render(<App />);
 
     await loginAsMockStudent();
+    await fireEvent.press(screen.getByTestId("day-btn-monday"));
 
     // Проверяем наличие индикатора ДЗ на понедельнике
     await waitFor(() => {
@@ -86,7 +93,7 @@ describe("Mobile App (Zeta) - Iteration 1 & 2", () => {
     await loginAsMockStudent();
 
     // Переключаемся на вкладку ДЗ
-    fireEvent.press(screen.getByTestId("tab-homework"));
+    await fireEvent.press(screen.getByTestId("tab-homework"));
 
     await waitFor(() => {
       expect(screen.getByText("Домашние задания")).toBeTruthy();
@@ -97,7 +104,7 @@ describe("Mobile App (Zeta) - Iteration 1 & 2", () => {
     }, WAIT_OPTS);
 
     // Переключаем подгруппу на 2
-    fireEvent.press(screen.getByTestId("hw-subgroup-btn-2"));
+    await fireEvent.press(screen.getByTestId("hw-subgroup-btn-2"));
 
     await waitFor(() => {
       expect(screen.getByText("Unit 4: Technical Presentation")).toBeTruthy();
@@ -113,13 +120,13 @@ describe("Mobile App (Zeta) - Iteration 1 & 2", () => {
     await loginAsMockStudent();
 
     // Переключаемся на вкладку ДЗ
-    fireEvent.press(screen.getByTestId("tab-homework"));
+    await fireEvent.press(screen.getByTestId("tab-homework"));
     await waitFor(() => {
       expect(screen.getByText("Домашние задания")).toBeTruthy();
     }, WAIT_OPTS);
 
     // Переключаемся на вкладку Профиль
-    fireEvent.press(screen.getByTestId("tab-profile"));
+    await fireEvent.press(screen.getByTestId("tab-profile"));
     await waitFor(() => {
       expect(screen.getByText("Telegram ID")).toBeTruthy();
       expect(screen.getByText("student_101")).toBeTruthy();
@@ -133,13 +140,13 @@ describe("Mobile App (Zeta) - Iteration 1 & 2", () => {
     await loginAsMockStudent();
 
     // Идём в профиль и жмём выход
-    fireEvent.press(screen.getByTestId("tab-profile"));
+    await fireEvent.press(screen.getByTestId("tab-profile"));
 
     await waitFor(() => {
       expect(screen.getByTestId("logout-button")).toBeTruthy();
     }, WAIT_OPTS);
 
-    fireEvent.press(screen.getByTestId("logout-button"));
+    await fireEvent.press(screen.getByTestId("logout-button"));
 
     await waitFor(() => {
       expect(screen.getByText("Войти через Telegram")).toBeTruthy();

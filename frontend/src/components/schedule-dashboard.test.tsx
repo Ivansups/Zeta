@@ -383,29 +383,29 @@ describe("ScheduleDashboard", () => {
     ).toBeInTheDocument();
   });
 
-  it("parses free text through the backend assistant before saving", async () => {
+  it("parses free text through the inline AI button before saving", async () => {
     const user = userEvent.setup();
 
     render(<ScheduleDashboard />, { wrapper: UserProvider });
 
     await screen.findByRole("heading", { name: "Математический анализ" });
-    await user.click(screen.getByRole("button", { name: /Zeta AI/i }));
+    await user.click(screen.getAllByRole("button", { name: /Добавить ДЗ/i })[0]);
     await user.type(
-      screen.getByLabelText("Текст для разбора"),
+      screen.getByLabelText("Описание задания"),
       "по матану решить номера 12–18 к четвергу",
     );
-    await user.click(screen.getByRole("button", { name: /Разобрать текст/i }));
+    await user.click(screen.getByRole("button", { name: /Улучшить с AI/i }));
 
     expect(mockedApi.parseHomework).toHaveBeenCalledWith(
       "по матану решить номера 12–18 к четвергу",
     );
     expect(
-      await screen.findByText("Черновик распознан Zeta AI"),
+      await screen.findByText(/Поля заполнены и текст улучшен AI/i),
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Дата сдачи")).toHaveValue("2026-10-22");
 
     await user.click(
-      screen.getByRole("button", { name: "Сохранить в расписание" }),
+      screen.getByRole("button", { name: "Сохранить ДЗ" }),
     );
 
     await waitFor(() => expect(mockedApi.createHomework).toHaveBeenCalled());
@@ -733,5 +733,38 @@ describe("ScheduleDashboard", () => {
     );
     const payload = mockedApi.createHomework.mock.calls[0][0];
     expect(payload).not.toHaveProperty("schedule_pair_id");
+  });
+
+  it("navigates across week boundaries with prev/next day controls and resets to today", async () => {
+    const user = userEvent.setup();
+    render(<ScheduleDashboard />, { wrapper: UserProvider });
+
+    await screen.findAllByText("Математический анализ");
+
+    const sundayBtn = screen.getByRole("button", { name: /^Воскресенье / });
+    await user.click(sundayBtn);
+
+    const nextDayBtn = screen.getByRole("button", { name: "Следующий день" });
+    await user.click(nextDayBtn);
+
+    const nextWeekMonday = addDays(
+      today,
+      -((today.getDay() + 6) % 7) + 7,
+    );
+    expect(
+      screen.getByRole("button", { name: `Понедельник ${nextWeekMonday.getDate()}` }),
+    ).toHaveAttribute("aria-pressed", "true");
+
+    const prevDayBtn = screen.getByRole("button", { name: "Предыдущий день" });
+    await user.click(prevDayBtn);
+    expect(
+      screen.getByRole("button", { name: /^Воскресенье / }),
+    ).toHaveAttribute("aria-pressed", "true");
+
+    const todayBtn = screen.getByRole("button", { name: "Сегодня" });
+    await user.click(todayBtn);
+    expect(
+      screen.getByRole("button", { name: new RegExp(`^${currentDayName(today)} `) }),
+    ).toHaveAttribute("aria-pressed", "true");
   });
 });

@@ -708,11 +708,21 @@ class HomeworkService:
         await self.session.commit()
 
     async def parse_text_to_draft(
-        self, text: str, user: User, ttl_seconds: int = 900
+        self,
+        text: str,
+        user: User,
+        ttl_seconds: int = 900,
+        preview: HomeworkParsePreview | None = None,
     ) -> HomeworkDraftResponse:
         """Parse homework text into structured draft persisted in Postgres."""
-        group_id = await self.require_manager_group(user)
-        preview = self.parse_preview(text)
+        if not user.group_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="User has no group assigned",
+            )
+        group_id = user.group_id
+        resolved_preview = preview or self.parse_preview(text)
+        subject = resolved_preview.subject.strip() or "Без предмета"
 
         now = datetime.now(UTC)
         expires_at = now + timedelta(seconds=ttl_seconds)
@@ -720,10 +730,10 @@ class HomeworkService:
         draft = HomeworkDraft(
             group_id=group_id,
             created_by_id=user.id,
-            subject=preview.subject,
-            description=preview.description,
-            subgroup=preview.subgroup,
-            deadline=preview.deadline,
+            subject=subject,
+            description=resolved_preview.description,
+            subgroup=resolved_preview.subgroup,
+            deadline=resolved_preview.deadline,
             expires_at=expires_at,
         )
         self.session.add(draft)
@@ -732,10 +742,10 @@ class HomeworkService:
 
         return HomeworkDraftResponse(
             draft_id=str(draft.id),
-            subject=preview.subject,
-            description=preview.description,
-            deadline=preview.deadline,
-            subgroup=preview.subgroup,
+            subject=subject,
+            description=resolved_preview.description,
+            deadline=resolved_preview.deadline,
+            subgroup=resolved_preview.subgroup,
         )
 
     async def require_manager_group(
@@ -791,15 +801,14 @@ class HomeworkService:
                 detail="Draft not found or expired",
             )
 
-        if not await self._is_privileged_for_group(user, draft.group_id):
+        is_privileged = await self._is_privileged_for_group(user, draft.group_id)
+        if draft.created_by_id != user.id and not is_privileged:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=(
-                    "Only elder, helper or admin of the group "
-                    "may confirm homework drafts"
-                ),
+                detail="Only draft creator or group manager may confirm this draft",
             )
 
+        hw_status = "approved" if is_privileged else "pending"
         hw = Homework(
             group_id=draft.group_id,
             title=draft.subject,
@@ -809,7 +818,7 @@ class HomeworkService:
             subgroup=draft.subgroup,
             created_by_id=user.id,
             is_personal=False,
-            status="approved",
+            status=hw_status,
             target_type="all",
         )
         self.session.add(hw)
@@ -823,6 +832,7 @@ class HomeworkService:
             description=hw.description,
             deadline=hw.deadline,
             subgroup=hw.subgroup,
+            status=hw_status,
         )
 
     async def cancel_draft(self, user: User, draft_id: str) -> None:
@@ -845,13 +855,11 @@ class HomeworkService:
                 detail="Draft not found or expired",
             )
 
-        if not await self._is_privileged_for_group(user, draft.group_id):
+        is_privileged = await self._is_privileged_for_group(user, draft.group_id)
+        if draft.created_by_id != user.id and not is_privileged:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=(
-                    "Only elder, helper or admin of the group "
-                    "may cancel homework drafts"
-                ),
+                detail="Only draft creator or group manager may cancel this draft",
             )
 
         await self.session.delete(draft)

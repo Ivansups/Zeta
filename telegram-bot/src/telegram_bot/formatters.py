@@ -36,36 +36,52 @@ def _format_deadline(draft: HomeworkDraft | ConfirmedHomework) -> str | None:
 
 def format_draft_card(draft: HomeworkDraft) -> str:
     """Render a homework draft card with HTML markup for Telegram."""
+    deadline = _format_deadline(draft) or "не указан"
+    subgroup = (
+        f"Подгруппа {draft.subgroup}" if draft.subgroup is not None else "Вся группа"
+    )
     lines = [
-        "🗒 <b>Черновик домашнего задания</b>",
-        f"Предмет: <b>{html.escape(draft.subject)}</b>",
+        "🗒 <b>Предпросмотр домашнего задания</b>",
+        "",
+        f"📚 <b>Предмет:</b> {html.escape(draft.subject)}",
+        f"⏰ <b>Срок сдачи:</b> {deadline}",
+        f"👥 <b>Подгруппа:</b> {subgroup}",
     ]
-    deadline = _format_deadline(draft)
-    if deadline is not None:
-        lines.append(f"Дата: {deadline}")
     if draft.pair_number is not None:
-        lines.append(f"Пара: {draft.pair_number}")
-    if draft.subgroup is not None:
-        lines.append(f"Подгруппа: {draft.subgroup}")
-    lines.append(f"Задание: {html.escape(draft.description)}")
-    lines.append("")
-    lines.append("Подтвердить запись?")
+        lines.append(f"🏫 <b>Пара:</b> {draft.pair_number}")
+    lines.extend(
+        [
+            "",
+            "📝 <b>Задание:</b>",
+            html.escape(draft.description),
+            "",
+            "Проверь распознанные поля — можно подтвердить, переписать или отменить.",
+        ]
+    )
     return "\n".join(lines)
 
 
 def format_confirmation(confirmed: ConfirmedHomework) -> str:
     """Render a success message after homework is saved."""
+    header = (
+        "📨 <b>ДЗ отправлено на модерацию</b>"
+        if confirmed.status == "pending"
+        else "✅ <b>ДЗ сохранено</b>"
+    )
     lines = [
-        "✅ <b>ДЗ сохранено</b>",
-        f"Предмет: <b>{html.escape(confirmed.subject)}</b>",
+        header,
+        f"📚 <b>Предмет:</b> {html.escape(confirmed.subject)}",
     ]
     deadline = _format_deadline(confirmed)
     if deadline is not None:
-        lines.append(f"Дата: {deadline}")
+        lines.append(f"⏰ <b>Срок сдачи:</b> {deadline}")
     if confirmed.pair_number is not None:
-        lines.append(f"Пара: {confirmed.pair_number}")
+        lines.append(f"🏫 <b>Пара:</b> {confirmed.pair_number}")
     if confirmed.subgroup is not None:
-        lines.append(f"Подгруппа: {confirmed.subgroup}")
+        lines.append(f"👥 <b>Подгруппа:</b> {confirmed.subgroup}")
+    if confirmed.status == "pending":
+        lines.append("")
+        lines.append("Староста проверит и опубликует задание для группы.")
     return "\n".join(lines)
 
 
@@ -79,7 +95,7 @@ def _format_item(item: HomeworkItem) -> str:
 def format_ask_response(response: AskResponse) -> str:
     """Render an LLM answer followed by homework grouped by day."""
     if not response.items:
-        return response.answer
+        return html.escape(response.answer)
 
     groups: OrderedDict[str, list[HomeworkItem]] = OrderedDict()
     undated: list[HomeworkItem] = []

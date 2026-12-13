@@ -18,12 +18,19 @@ def test_https_url_opens_mini_app_inside_telegram() -> None:
 
 
 def test_http_url_falls_back_to_regular_link() -> None:
-    markup = build_onboarding_keyboard("http://localhost:3000")
+    markup = build_onboarding_keyboard("http://zeta.example.com")
 
     button = _first_button(markup)
 
     assert button.web_app is None
-    assert button.url == "http://localhost:3000/tg-app"
+    assert button.url == "http://zeta.example.com/tg-app"
+
+
+def test_localhost_url_omits_button_because_telegram_rejects_loopback() -> None:
+    markup = build_onboarding_keyboard("http://localhost:3000")
+
+    assert len(markup.inline_keyboard) == 1
+    assert _first_button(markup).callback_data == "cmd_help"
 
 
 def test_non_private_chat_falls_back_to_regular_link() -> None:

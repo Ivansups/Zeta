@@ -1345,7 +1345,89 @@ a {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
+}
+
+.editor-description-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.ai-finetune-button {
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 13px;
+  gap: 6px;
+  border-color: var(--primary-border, var(--border));
+  color: var(--primary);
+}
+
+.ai-inline-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  margin-top: 6px;
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+  border: 1px solid var(--border-soft);
+  font-size: 13px;
+  color: var(--foreground);
+}
+
+.ai-inline-banner svg {
+  color: var(--primary);
+  flex-shrink: 0;
+}
+
+.ai-inline-banner span {
+  flex: 1 1 auto;
+}
+
+.ai-undo-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.import-llm-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-amber) 18%, transparent);
+  color: var(--accent-amber);
+  font-size: 11px;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+@media (max-width: 768px) {
+  .ai-finetune-button {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 480px) {
+  .ai-finetune-button {
+    width: 100%;
+    justify-content: center;
+  }
 }
 
 .modal-header h2 {
@@ -1725,6 +1807,9 @@ textarea.input-text {
 }
 
 .login-surface {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   align-self: center;
   width: min(100%, 420px);
   border: 1px solid var(--border);
@@ -1780,7 +1865,35 @@ textarea.input-text {
 .login-button {
   width: 100%;
   margin-top: 24px;
-  min-height: 42px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.login-success {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  width: 100%;
+}
+
+.login-success .login-icon {
+  margin-bottom: 16px;
+}
+
+.login-success .eyebrow {
+  margin: 0;
+}
+
+.login-success h1 {
+  margin: 6px 0 8px;
+}
+
+.login-success .login-copy {
+  margin: 0 auto;
 }
 
 .privacy-note {
@@ -3221,7 +3334,49 @@ textarea.input-text {
 .tg-lessons {
   display: flex;
   flex-direction: column;
+  gap: 12px;
+}
+
+.tg-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.tg-actions-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.tg-skeleton-lesson {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  overflow: hidden;
+  min-height: 118px;
+}
+
+.tg-skeleton-time {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px 8px;
+  background: var(--surface-subtle);
+  border-right: 1px solid var(--border-soft);
+}
+
+.tg-skeleton-main {
+  display: flex;
+  flex-direction: column;
   gap: 10px;
+  padding: 14px 16px;
 }
 
 .tg-empty {
@@ -3785,18 +3940,47 @@ textarea.input-text {
   gap: 6px;
 }
 
+.skeleton-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.skeleton-week-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.skeleton-day-pill {
+  height: 52px;
+  border-radius: var(--radius-md);
+}
+
 .skeleton-card {
   background: var(--surface);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-lg);
-  padding: 18px 20px;
+  padding: 18px 22px;
 }
 
 .skeleton-lesson-card {
   display: grid;
-  grid-template-columns: 76px minmax(0, 1fr);
+  grid-template-columns: 88px minmax(0, 1fr);
   gap: 18px;
   align-items: center;
+  min-height: 128px;
+}
+
+@media (max-width: 640px) {
+  .skeleton-card {
+    padding: 14px 16px;
+  }
+
+  .skeleton-lesson-card {
+    grid-template-columns: 72px minmax(0, 1fr);
+    gap: 12px;
+  }
 }
 
 .skeleton-time-col,

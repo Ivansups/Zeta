@@ -23,6 +23,7 @@ class HomeworkDraft(BaseModel):
     deadline: datetime | None = None
     pair_number: int | None = None
     subgroup: int | None = None
+    status: str = "approved"
 
 
 class ConfirmedHomework(BaseModel):
@@ -34,6 +35,7 @@ class ConfirmedHomework(BaseModel):
     deadline: datetime | None = None
     pair_number: int | None = None
     subgroup: int | None = None
+    status: str = "approved"
 
 
 class HomeworkItem(BaseModel):

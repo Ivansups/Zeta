@@ -613,7 +613,7 @@ export function ScheduleExcelModal({
             />
             <p style={{ fontWeight: 500 }}>Анализируем сетку расписания и ячейки…</p>
             <p style={{ fontSize: "13px", color: "var(--muted)" }}>
-              Распознаём предметы, преподавателей и аудитории
+              Распознаём предметы, преподавателей и аудитории (сложные ячейки доразмечает ИИ)
             </p>
           </div>
         ) : null}
@@ -648,6 +648,14 @@ export function ScheduleExcelModal({
                   {manuallyResolved.length}
                 </strong>
               </div>
+              {parseResult.llm_parsed_count > 0 ? (
+                <div>
+                  <p style={{ fontSize: "12px", color: "var(--muted)" }}>Распознано ИИ</p>
+                  <strong style={{ fontSize: "20px", color: "var(--accent-amber)" }}>
+                    {parseResult.llm_parsed_count}
+                  </strong>
+                </div>
+              ) : null}
             </div>
 
             <section className="import-preview" aria-label="Предпросмотр расписания">
@@ -726,7 +734,17 @@ export function ScheduleExcelModal({
                             {lesson.start_time}–{lesson.end_time}
                           </td>
                           <td>
-                            <strong>{lesson.subject}</strong>
+                            <strong>
+                              {lesson.subject}
+                              {lesson.parsed_by === "llm" ? (
+                                <span
+                                  className="import-llm-badge"
+                                  title="Распознано через ИИ — проверьте точность"
+                                >
+                                  ИИ
+                                </span>
+                              ) : null}
+                            </strong>
                             {lesson.teacher || lesson.room ? (
                               <small>
                                 {[lesson.teacher, lesson.room]

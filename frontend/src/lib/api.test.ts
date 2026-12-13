@@ -124,6 +124,12 @@ describe("api session refresh", () => {
     expect(meCalls).toHaveLength(1);
   });
 
+  it("sets the session marker cookie via markSessionActive", async () => {
+    const { markSessionActive } = await import("./api");
+    markSessionActive();
+    expect(document.cookie).toContain("zeta-session=1");
+  });
+
   it("refreshes a restored session that never wrote a client-side marker", async () => {
     document.cookie = `${SESSION_MARKER}=1; path=/`;
     let meCalls = 0;

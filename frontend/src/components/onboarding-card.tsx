@@ -33,7 +33,11 @@ function errorMessageOf(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
 }
 
-export function OnboardingCard(): React.JSX.Element {
+export function OnboardingCard({
+  redirectTo = "/",
+}: {
+  redirectTo?: string;
+} = {}): React.JSX.Element {
   const router = useRouter();
   const [inviteInput, setInviteInput] = useState("");
   const [joinError, setJoinError] = useState("");
@@ -66,8 +70,7 @@ export function OnboardingCard(): React.JSX.Element {
       await api.createGroup({ name });
       window.dispatchEvent(new Event("user-updated"));
       // Full reload: the schedule and the group badge must pick up the new group.
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.href = "/";
+      window.location.href = redirectTo;
     } catch (err: unknown) {
       setCreateError(
         errorMessageOf(err, "Не удалось создать группу. Попробуйте ещё раз."),

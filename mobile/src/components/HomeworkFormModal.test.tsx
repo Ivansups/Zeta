@@ -10,6 +10,7 @@ jest.mock("../services/api", () => ({
     createHomework: jest.fn(),
     updateHomework: jest.fn(),
     deleteHomework: jest.fn(),
+    parseHomework: jest.fn(),
   },
 }));
 
@@ -251,5 +252,33 @@ describe("HomeworkFormModal", () => {
     );
 
     expect(screen.getByText("Домашнее задание")).toBeTruthy();
+  });
+
+  it("analyzes and fine-tunes description with AI button and prefills fields", async () => {
+    jest.mocked(api.parseHomework).mockResolvedValue({
+      subject: "Математический анализ",
+      description: "Решить задачи №12–18.",
+      deadline: "2026-12-17T00:00:00Z",
+      subgroup: 2,
+    });
+
+    await render(
+      <HomeworkFormModal
+        onClose={jest.fn()}
+        onSaved={jest.fn()}
+      />,
+    );
+
+    await fireEvent.changeText(
+      screen.getByLabelText("Описание задания"),
+      "по матану 12-18 2 подгруппа",
+    );
+    await fireEvent.press(screen.getByText("Улучшить с AI"));
+
+    await waitFor(() => {
+      expect(api.parseHomework).toHaveBeenCalledWith("по матану 12-18 2 подгруппа");
+      expect(screen.getAllByDisplayValue("Математический анализ").length).toBeGreaterThanOrEqual(1);
+      expect(screen.getByDisplayValue("Решить задачи №12–18.")).toBeTruthy();
+    });
   });
 });

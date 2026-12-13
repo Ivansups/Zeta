@@ -113,7 +113,7 @@ async def test_question_handler_throttles_repeated_requests(
 
     backend.ask_question.assert_awaited_once()
     second_text = message.answer.call_args.args[0]
-    assert "Слишком часто" in second_text
+    assert "Чуть помедленнее" in second_text
 
 
 async def test_question_handler_reports_unbound_student(
@@ -161,3 +161,76 @@ async def test_question_handler_reports_closed_beta(
 
     text = message.answer.call_args.args[0]
     assert "закрыт" in text.lower()
+
+
+def test_format_ask_response_escapes_html_when_items_empty() -> None:
+    from telegram_bot.api_models import AskResponse
+    from telegram_bot.formatters import format_ask_response
+
+    resp = AskResponse(answer="Ответ <script>alert(1)</script> & 1 < 2", items=[])
+    rendered = format_ask_response(resp)
+
+    assert "<script>" not in rendered
+    assert "&lt;script&gt;" in rendered
+    assert "&amp;" in rendered
+
+
+async def test_ask_question_uses_extended_timeout() -> None:
+    import httpx
+
+    captured_timeout: list[object] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured_timeout.append(request.extensions.get("timeout"))
+        return httpx.Response(200, json={"answer": "ok", "items": []})
+
+    client = BackendClient(
+        base_url="http://test",
+        timeout=10.0,
+        transport=httpx.MockTransport(handler),
+    )
+    try:
+        await client.ask_question(123, "Что задали?")
+    finally:
+        await client.close()
+
+    assert captured_timeout
+    timeout_cfg = captured_timeout[0]
+    assert isinstance(timeout_cfg, dict)
+    assert timeout_cfg.get("read", 0) >= 35.0
+
+
+def test_question_throttle_prunes_stale_entries() -> None:
+    now = 0.0
+    throttle = QuestionThrottle(interval=5.0, clock=lambda: now)
+    for uid in range(1050):
+        throttle.allow(uid)
+    now = 10.0
+    throttle.allow(9999)
+    assert len(throttle._last_request) < 1050
+
+
+async def test_ask_command_forwards_question_and_prompts_when_empty(
+    message: MagicMock,
+    backend: MagicMock,
+    bot: MagicMock,
+) -> None:
+    from telegram_bot.handlers.questions import ask_command_handler
+
+    throttle = QuestionThrottle(interval=5.0)
+    message.text = "/ask Что задали по физике?"
+    await ask_command_handler(message, cast(BackendClient, backend), throttle, bot)
+    backend.ask_question.assert_awaited_once_with(42, "Что задали по физике?")
+
+    backend.ask_question.reset_mock()
+    message.text = "/ask"
+    await ask_command_handler(message, cast(BackendClient, backend), throttle, bot)
+    backend.ask_question.assert_not_awaited()
+    assert "/ask" in message.answer.call_args.args[0]
+
+
+def test_help_text_documents_bot_commands() -> None:
+    from telegram_bot.handlers.onboarding import HELP_MESSAGE_TEXT
+
+    assert "/schedule" in HELP_MESSAGE_TEXT
+    assert "/ask" in HELP_MESSAGE_TEXT

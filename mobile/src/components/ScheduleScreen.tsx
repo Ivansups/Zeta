@@ -1,48 +1,69 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, Text, View, ScrollView, TouchableOpacity } from "react-native";
 import { DayOfWeek, HomeworkItem, SchedulePair, Subgroup, User } from "../types";
 import { api } from "../services/api";
 import { theme } from "../theme/colors";
 import { canManageHomework } from "../lib/roles";
+import {
+  buildWeekDays,
+  currentDayOfWeek,
+  formatDayHeadingDate,
+  stepDay,
+  studyWeekParity,
+} from "../lib/date";
 import { HomeworkFormModal } from "./HomeworkFormModal";
+import { ScheduleSkeleton } from "./Skeleton";
 
 interface ScheduleScreenProps {
   user: User;
   subgroup: Subgroup;
   onSubgroupChange: (subgroup: Subgroup) => void;
+  initialDate?: Date;
 }
-
-const DAYS: { key: DayOfWeek; label: string; date: string }[] = [
-  { key: "monday", label: "Пн", date: "12" },
-  { key: "tuesday", label: "Вт", date: "13" },
-  { key: "wednesday", label: "Ср", date: "14" },
-  { key: "thursday", label: "Чт", date: "15" },
-  { key: "friday", label: "Пт", date: "16" },
-];
 
 export function ScheduleScreen({
   user,
   subgroup,
   onSubgroupChange,
+  initialDate,
 }: ScheduleScreenProps): React.JSX.Element {
-  const [selectedDay, setSelectedDay] = useState<DayOfWeek>("monday");
+  const referenceDate = useMemo(() => initialDate ?? new Date(), [initialDate]);
+  const todayDay = useMemo(() => currentDayOfWeek(referenceDate), [referenceDate]);
+  const [selectedDay, setSelectedDay] = useState<DayOfWeek>(todayDay);
+  const [weekOffset, setWeekOffset] = useState<number>(0);
   const [pairs, setPairs] = useState<SchedulePair[]>([]);
   const [daysWithHw, setDaysWithHw] = useState<DayOfWeek[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string>("");
   const [modalVisible, setModalVisible] = useState(false);
   const [selectedPair, setSelectedPair] = useState<SchedulePair | null>(null);
   const isMounted = useRef(true);
   const canManage = canManageHomework(user.role);
 
+  const weekDays = useMemo(
+    () => buildWeekDays(referenceDate, weekOffset),
+    [referenceDate, weekOffset],
+  );
+  const selectedDayInfo = useMemo(
+    () => weekDays.find((d) => d.key === selectedDay) ?? weekDays[0],
+    [weekDays, selectedDay],
+  );
+  const weekParity = useMemo(
+    () => studyWeekParity(weekDays[0].date),
+    [weekDays],
+  );
+  const isTodaySelected = weekOffset === 0 && selectedDay === todayDay;
+
   const loadData = useCallback(async (): Promise<void> => {
     const [schedule, homeworks] = await Promise.all([
-      api.getSchedule(selectedDay, subgroup),
+      api.getSchedule(selectedDay, subgroup, weekParity),
       api.getHomeworks(subgroup),
     ]);
     if (!isMounted.current) {
       return;
     }
     setLoadError("");
+    setLoading(false);
 
     const approvedGroupHomeworks = homeworks.filter(
       (homework) =>
@@ -72,7 +93,7 @@ export function ScheduleScreen({
         ),
       ),
     );
-  }, [selectedDay, subgroup]);
+  }, [selectedDay, subgroup, weekParity]);
 
   const runLoadData = useCallback((): void => {
     void loadData().catch((error: unknown) => {
@@ -80,6 +101,7 @@ export function ScheduleScreen({
         setLoadError(
           error instanceof Error ? error.message : "Не удалось загрузить расписание",
         );
+        setLoading(false);
       }
     });
   }, [loadData]);
@@ -102,9 +124,37 @@ export function ScheduleScreen({
     setSelectedPair(null);
   };
 
+  const handleSelectDay = (day: DayOfWeek): void => {
+    if (day !== selectedDay) {
+      setLoading(true);
+      setSelectedDay(day);
+    }
+  };
+
+  const handleStepWeek = (delta: -1 | 1): void => {
+    setLoading(true);
+    setWeekOffset((prev) => prev + delta);
+  };
+
+  const handleStepDay = (delta: -1 | 1): void => {
+    const next = stepDay(selectedDay, weekOffset, delta);
+    setLoading(true);
+    setSelectedDay(next.day);
+    setWeekOffset(next.weekOffset);
+  };
+
+  const handleResetToday = (): void => {
+    if (!isTodaySelected) {
+      setLoading(true);
+    }
+    setWeekOffset(0);
+    setSelectedDay(todayDay);
+  };
+
   const handleSaved = (): void => {
     setModalVisible(false);
     setSelectedPair(null);
+    setLoading(true);
     runLoadData();
   };
 
@@ -114,7 +164,8 @@ export function ScheduleScreen({
       {/* Шапка страницы */}
       <View style={styles.header}>
         <Text style={styles.eyebrow}>
-          {user.role === "elder" ? "Староста" : "Студент"} · Числитель
+          {user.role === "elder" ? "Староста" : "Студент"} ·{" "}
+          {weekParity === "numerator" ? "Числитель" : "Знаменатель"}
         </Text>
         <Text style={styles.title}>Расписание</Text>
         <Text style={styles.subtitle}>
@@ -144,23 +195,57 @@ export function ScheduleScreen({
         </TouchableOpacity>
       </View>
 
+      {/* Навигация по неделям */}
+      <View style={styles.weekNavRow}>
+        <TouchableOpacity
+          style={styles.navChipBtn}
+          onPress={() => handleStepWeek(-1)}
+          accessibilityLabel="Предыдущая неделя"
+          testID="prev-week-btn"
+        >
+          <Text style={styles.navChipText}>← Пред. неделя</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.navChipBtn, isTodaySelected && styles.navChipBtnActive]}
+          onPress={handleResetToday}
+          accessibilityLabel="Сегодня"
+          testID="today-btn"
+        >
+          <Text style={[styles.navChipText, isTodaySelected && styles.navChipTextActive]}>
+            Сегодня
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.navChipBtn}
+          onPress={() => handleStepWeek(1)}
+          accessibilityLabel="Следующая неделя"
+          testID="next-week-btn"
+        >
+          <Text style={styles.navChipText}>След. неделя →</Text>
+        </TouchableOpacity>
+      </View>
+
       {/* Полоса дней недели (Week Strip) с индикатором ДЗ */}
       <View style={styles.weekStrip}>
-        {DAYS.map((day) => {
+        {weekDays.map((day) => {
           const isActive = selectedDay === day.key;
           const hasHw = daysWithHw.includes(day.key);
           return (
             <TouchableOpacity
               key={day.key}
-              style={[styles.weekDayBtn, isActive && styles.weekDayBtnActive]}
-              onPress={() => setSelectedDay(day.key)}
+              style={[
+                styles.weekDayBtn,
+                day.isToday && !isActive && styles.weekDayBtnToday,
+                isActive && styles.weekDayBtnActive,
+              ]}
+              onPress={() => handleSelectDay(day.key)}
               testID={`day-btn-${day.key}`}
             >
               <Text style={[styles.weekDayLabel, isActive && styles.weekDayLabelActive]}>
                 {day.label}
               </Text>
               <Text style={[styles.weekDayDate, isActive && styles.weekDayDateActive]}>
-                {day.date}
+                {day.dayNumber}
               </Text>
               {hasHw && (
                 <View
@@ -175,10 +260,28 @@ export function ScheduleScreen({
 
       {/* Список занятий */}
       <View style={styles.pairsSection}>
-        <Text style={styles.sectionHeading}>
-          {DAYS.find((d) => d.key === selectedDay)?.label},{" "}
-          {DAYS.find((d) => d.key === selectedDay)?.date} октября · {pairs.length} пары
-        </Text>
+        <View style={styles.sectionHeaderRow}>
+          <TouchableOpacity
+            style={styles.dayStepBtn}
+            onPress={() => handleStepDay(-1)}
+            accessibilityLabel="Предыдущий день"
+            testID="prev-day-btn"
+          >
+            <Text style={styles.dayStepText}>‹</Text>
+          </TouchableOpacity>
+          <Text style={styles.sectionHeading}>
+            {selectedDayInfo.label}, {formatDayHeadingDate(selectedDayInfo.date)} ·{" "}
+            {pairs.length} пары
+          </Text>
+          <TouchableOpacity
+            style={styles.dayStepBtn}
+            onPress={() => handleStepDay(1)}
+            accessibilityLabel="Следующий день"
+            testID="next-day-btn"
+          >
+            <Text style={styles.dayStepText}>›</Text>
+          </TouchableOpacity>
+        </View>
 
         {loadError ? (
           <View style={styles.emptyCard}>
@@ -186,6 +289,8 @@ export function ScheduleScreen({
               {loadError}
             </Text>
           </View>
+        ) : loading ? (
+          <ScheduleSkeleton />
         ) : pairs.length === 0 ? (
           <View style={styles.emptyCard}>
             <Text style={styles.emptyText}>В этот день занятий нет</Text>
@@ -321,11 +426,38 @@ const styles = StyleSheet.create({
   segmentTextActive: {
     color: theme.colors.primary,
   },
+  weekNavRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 12,
+  },
+  navChipBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: theme.radii.sm,
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  navChipBtnActive: {
+    backgroundColor: theme.colors.primarySoft,
+    borderColor: theme.colors.primary,
+  },
+  navChipText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: theme.colors.mutedStrong,
+  },
+  navChipTextActive: {
+    color: theme.colors.primary,
+  },
   weekStrip: {
     flexDirection: "row",
     justifyContent: "space-between",
     marginBottom: 20,
-    gap: 6,
+    gap: 4,
   },
   weekDayBtn: {
     flex: 1,
@@ -337,6 +469,9 @@ const styles = StyleSheet.create({
     borderColor: theme.colors.border,
     minHeight: 56,
     justifyContent: "center",
+  },
+  weekDayBtnToday: {
+    borderColor: theme.colors.primary,
   },
   weekDayBtnActive: {
     backgroundColor: theme.colors.primary,
@@ -372,11 +507,35 @@ const styles = StyleSheet.create({
   pairsSection: {
     marginBottom: 16,
   },
+  sectionHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 10,
+    gap: 8,
+  },
+  dayStepBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: theme.radii.sm,
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dayStepText: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: theme.colors.mutedStrong,
+    lineHeight: 18,
+  },
   sectionHeading: {
+    flex: 1,
+    textAlign: "center",
     fontSize: 13,
     fontWeight: "700",
     color: theme.colors.mutedStrong,
-    marginBottom: 10,
     textTransform: "uppercase",
     letterSpacing: 0.5,
   },

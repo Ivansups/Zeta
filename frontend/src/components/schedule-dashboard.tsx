@@ -2,11 +2,11 @@
 
 import {
   BookOpen,
+  ChevronLeft,
   ChevronRight,
   FileSpreadsheet,
   Pencil,
   Plus,
-  Sparkles,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -26,12 +26,13 @@ import { lessonKindOf, lessonLocationOf, pairMatchesParity, type WeekParityFilte
 import type { HomeworkDraft, Lesson, Subgroup } from "@/lib/types";
 import {
   WEEK_DAYS,
-  addDays,
+  buildWeekDays,
   currentDayName,
   currentStudyWeek,
   formatDayCaption,
-  shortDayName,
+  stepDay,
   studyWeekParity,
+  weekMonday,
 } from "@/lib/week";
 
 import { HomeworkEditor } from "./homework-editor";
@@ -58,13 +59,15 @@ function storedParity(): WeekParityFilter | null {
 
 const ACCENTS = ["blue", "green", "coral", "violet"] as const;
 
-function weekdayDate(dayName: string, reference: Date): Date {
+function weekdayDate(dayName: string, reference: Date, weekOffset = 0): Date {
   const targetIndex = WEEK_DAYS.indexOf(dayName as (typeof WEEK_DAYS)[number]);
   if (targetIndex === -1) {
     return reference;
   }
-  const monday = addDays(reference, -((reference.getDay() + 6) % 7));
-  return addDays(monday, targetIndex);
+  const monday = weekMonday(reference, weekOffset);
+  const next = new Date(monday);
+  next.setDate(monday.getDate() + targetIndex);
+  return next;
 }
 
 function pairsLabel(count: number): string {
@@ -133,6 +136,7 @@ export function ScheduleDashboard(): React.JSX.Element {
   const { user } = useUser();
   const today = useMemo(() => new Date(), []);
   const [selectedDay, setSelectedDay] = useState<string>(currentDayName(today));
+  const [weekOffset, setWeekOffset] = useState<number>(0);
   const [parity, setParity] = useState<WeekParityFilter>(
     () => storedParity() ?? studyWeekParity(today),
   );
@@ -159,7 +163,6 @@ export function ScheduleDashboard(): React.JSX.Element {
   const [excelModalOpen, setExcelModalOpen] = useState(false);
   const [editorState, setEditorState] = useState<{
     open: boolean;
-    mode?: "form" | "assistant";
     forcePersonal?: boolean;
     initialData?: {
       id?: string;
@@ -169,7 +172,7 @@ export function ScheduleDashboard(): React.JSX.Element {
       dueDate?: string;
       isPersonal?: boolean;
     } | null;
-  }>({ open: false, mode: "form", initialData: null });
+  }>({ open: false, initialData: null });
   const [viewingLesson, setViewingLesson] = useState<Lesson | null>(null);
   type PendingDeletion = {
     id: string;
@@ -377,21 +380,23 @@ export function ScheduleDashboard(): React.JSX.Element {
     [visibleHomeworks],
   );
 
-  const weekStrip = useMemo(() => {
-    const monday = addDays(today, -((today.getDay() + 6) % 7));
-    return WEEK_DAYS.map((dayName, index) => {
-      const date = addDays(monday, index);
-      return {
-        dayName,
-        date,
-        label: shortDayName(date),
-        dayNumber: date.getDate(),
-        isToday: localIsoDate(date) === localIsoDate(today),
-      };
-    });
-  }, [today]);
+  const weekStrip = useMemo(
+    () => buildWeekDays(today, weekOffset),
+    [today, weekOffset],
+  );
 
-  const selectedDate = weekdayDate(selectedDay, today);
+  const selectedDate = weekdayDate(selectedDay, today, weekOffset);
+
+  function handleStepDay(delta: -1 | 1): void {
+    const next = stepDay(selectedDay, weekOffset, delta);
+    setSelectedDay(next.dayName);
+    setWeekOffset(next.weekOffset);
+  }
+
+  function handleResetToday(): void {
+    setWeekOffset(0);
+    setSelectedDay(currentDayName(today));
+  }
 
   function handleParityChange(next: WeekParityFilter): void {
     setParity(next);
@@ -420,7 +425,6 @@ export function ScheduleDashboard(): React.JSX.Element {
   const handleAddHomework = useCallback((lesson: Lesson): void => {
     setEditorState({
       open: true,
-      mode: "form",
       initialData: {
         lessonId: lesson.id,
         subgroup: lesson.subgroup,
@@ -436,7 +440,6 @@ export function ScheduleDashboard(): React.JSX.Element {
     }
     setEditorState({
       open: true,
-      mode: "form",
       initialData: {
         id: lesson.homework.id,
         lessonId: lesson.id,
@@ -634,20 +637,10 @@ export function ScheduleDashboard(): React.JSX.Element {
               Пара
             </button>
             <button
-              className="button button-secondary assistant-button"
-              type="button"
-              onClick={() =>
-                setEditorState({ open: true, mode: "assistant", initialData: null })
-              }
-            >
-              <Sparkles size={16} strokeWidth={1.8} />
-              Zeta AI
-            </button>
-            <button
               className="button button-primary"
               type="button"
               onClick={() =>
-                setEditorState({ open: true, mode: "form", initialData: null })
+                setEditorState({ open: true, initialData: null })
               }
             >
               <Plus size={16} strokeWidth={2} />
@@ -662,7 +655,6 @@ export function ScheduleDashboard(): React.JSX.Element {
               onClick={() =>
                 setEditorState({
                   open: true,
-                  mode: "form",
                   forcePersonal: true,
                   initialData: { isPersonal: true },
                 })
@@ -770,6 +762,31 @@ export function ScheduleDashboard(): React.JSX.Element {
                   {selectedDay}, {formatDayCaption(selectedDate)}
                 </h2>
                 <p>{pairsLabel(dayLessons.length)} в расписании</p>
+              </div>
+              <div className="day-nav-controls" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  aria-label="Предыдущий день"
+                  onClick={() => handleStepDay(-1)}
+                >
+                  <ChevronLeft size={16} />
+                </button>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  onClick={handleResetToday}
+                >
+                  Сегодня
+                </button>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  aria-label="Следующий день"
+                  onClick={() => handleStepDay(1)}
+                >
+                  <ChevronRight size={16} />
+                </button>
               </div>
             </div>
 
@@ -974,13 +991,12 @@ export function ScheduleDashboard(): React.JSX.Element {
       <HomeworkEditor
         open={editorState.open}
         lessons={dayLessons}
-        initialMode={editorState.mode}
         forcePersonal={editorState.forcePersonal}
         initialData={editorState.initialData}
-        onClose={() => setEditorState({ open: false, mode: "form", initialData: null })}
+        onClose={() => setEditorState({ open: false, initialData: null })}
         onSave={handleSave}
         onDelete={canManage ? handleDelete : undefined}
-        onParse={canManage ? api.parseHomework : undefined}
+        onParse={api.parseHomework}
       />
       <SchedulePairEditor
         open={pairEditorState.open}

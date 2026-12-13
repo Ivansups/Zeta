@@ -118,13 +118,41 @@ class HomeworkRead(BaseModel):
 
 class HomeworkParseRequest(BaseModel):
     telegram_id: int
-    text: str
+    text: str = Field(..., min_length=1, max_length=2000)
 
 
 class HomeworkParsePreviewRequest(BaseModel):
     """Free-form text submitted from the web editor for parsing."""
 
-    text: str = Field(..., min_length=1)
+    text: str = Field(..., min_length=1, max_length=2000)
+
+
+class HomeworkLLMParsed(BaseModel):
+    """Structured homework analysis and fine-tuned description returned by LLM."""
+
+    subject: str = Field(
+        default="",
+        description="Название предмета (из списка или распознанное) либо пустая строка",
+        max_length=256,
+    )
+    description: str = Field(
+        description=(
+            "Аккуратно оформленное в Markdown (**жирный**, *курсив*, `код`, "
+            "списки `- `) описание задания без лишнего мусора, сохраняющее все детали"
+        ),
+        max_length=2000,
+    )
+    deadline_date: str | None = Field(
+        default=None,
+        description="Дата дедлайна в формате YYYY-MM-DD или null, если не указана",
+        max_length=32,
+    )
+    subgroup: int | None = Field(
+        default=None,
+        ge=1,
+        le=2,
+        description="Номер подгруппы (1 или 2) или null",
+    )
 
 
 class HomeworkParsePreview(BaseModel):
@@ -157,6 +185,7 @@ class ConfirmedHomeworkResponse(BaseModel):
     deadline: datetime | None = None
     pair_number: int | None = None
     subgroup: int | None = None
+    status: str = "approved"
 
 
 class HomeworkCancelRequest(BaseModel):

@@ -201,7 +201,7 @@ describe("HomeworkEditor", () => {
     );
   });
 
-  it("validates empty prompt in assistant mode", async () => {
+  it("validates empty description when AI analyze button is clicked", async () => {
     const user = userEvent.setup();
     const onSave = jest.fn();
 
@@ -209,31 +209,30 @@ describe("HomeworkEditor", () => {
       <HomeworkEditor
         open
         lessons={testLessons}
-        initialMode="assistant"
         onClose={jest.fn()}
         onSave={onSave}
+        onParse={jest.fn()}
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: /Разобрать текст|Распознать с AI/i }));
-    expect(screen.getByText("Введите текст задания для разбора")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Улучшить с AI/i }));
+    expect(screen.getByText("Введите текст задания для анализа AI")).toBeInTheDocument();
     expect(onSave).not.toHaveBeenCalled();
   });
 
-  it("parses free text through the assistant and prefills subject and date", async () => {
+  it("analyzes and fine-tunes description inline via AI button and prefills fields", async () => {
     const user = userEvent.setup();
     const onParse = jest.fn().mockResolvedValue({
       subject: "Математический анализ",
-      description: "решить номера 12–18",
+      description: "Решить номера 12–18 из сборника.",
       deadline: "2026-10-15T23:59:00Z",
-      subgroup: null,
+      subgroup: 1,
     });
 
     render(
       <HomeworkEditor
         open
         lessons={testLessons}
-        initialMode="assistant"
         onClose={jest.fn()}
         onSave={jest.fn()}
         onParse={onParse}
@@ -241,29 +240,35 @@ describe("HomeworkEditor", () => {
     );
 
     await user.type(
-      screen.getByLabelText("Текст для разбора"),
+      screen.getByLabelText("Описание задания"),
       "по матану решить номера 12–18 к четвергу",
     );
-    await user.click(screen.getByRole("button", { name: /Разобрать текст|Распознать с AI/i }));
+    await user.click(screen.getByRole("button", { name: /Улучшить с AI/i }));
 
     expect(
-      await screen.findByRole("heading", { name: "Предпросмотр черновика" }),
+      await screen.findByText(/Поля заполнены и текст улучшен AI/i),
     ).toBeInTheDocument();
     expect(onParse).toHaveBeenCalledWith("по матану решить номера 12–18 к четвергу");
     expect(screen.getByRole("combobox", { name: "Пара" })).toHaveTextContent(
       "Математический анализ (Лекция)",
     );
     expect(screen.getByLabelText("Дата сдачи")).toHaveValue("2026-10-15");
-    expect(screen.getByLabelText("Описание задания")).toHaveValue("решить номера 12–18");
+    expect(screen.getByLabelText("Описание задания")).toHaveValue(
+      "Решить номера 12–18 из сборника.",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Отменить" }));
+    expect(screen.getByLabelText("Описание задания")).toHaveValue(
+      "по матану решить номера 12–18 к четвергу",
+    );
   });
 
-  it("allows editing the AI-recognized draft before saving to schedule", async () => {
+  it("falls back to free-text subject input when AI subject has no matching lesson", async () => {
     const user = userEvent.setup();
-    const onSave = jest.fn();
     const onParse = jest.fn().mockResolvedValue({
-      subject: "Математический анализ",
-      description: "решить номера 12–18",
-      deadline: "2026-10-15T23:59:00Z",
+      subject: "Философия",
+      description: "Прочитать главу 2.",
+      deadline: null,
       subgroup: null,
     });
 
@@ -271,38 +276,20 @@ describe("HomeworkEditor", () => {
       <HomeworkEditor
         open
         lessons={testLessons}
-        initialMode="assistant"
         onClose={jest.fn()}
-        onSave={onSave}
+        onSave={jest.fn()}
         onParse={onParse}
       />,
     );
 
     await user.type(
-      screen.getByLabelText("Текст для разбора"),
-      "по матану решить номера 12–18 к четвергу",
+      screen.getByLabelText("Описание задания"),
+      "по философии прочитать гл 2",
     );
-    await user.click(screen.getByRole("button", { name: /Разобрать текст|Распознать с AI/i }));
-    await screen.findByRole("heading", { name: "Предпросмотр черновика" });
+    await user.click(screen.getByRole("button", { name: /Улучшить с AI/i }));
 
-    const descriptionInput = screen.getByLabelText("Описание задания");
-    await user.clear(descriptionInput);
-    await user.type(descriptionInput, "решить номера 12–18 и повторить теорию");
-
-    const dueDateInput = screen.getByLabelText("Дата сдачи");
-    await user.clear(dueDateInput);
-    await user.type(dueDateInput, "2026-10-22");
-
-    await user.click(screen.getByRole("button", { name: "Сохранить в расписание" }));
-
-    expect(onSave).toHaveBeenCalledWith({
-      lessonId: "math-2026-10-15",
-      subgroup: "all",
-      dueDate: "2026-10-22",
-      description: "решить номера 12–18 и повторить теорию",
-      isPersonal: false,
-      noDeadline: false,
-    });
+    expect(await screen.findByLabelText("Предмет")).toHaveValue("Философия");
+    expect(screen.getByLabelText("Описание задания")).toHaveValue("Прочитать главу 2.");
   });
 
   it("submits a personal homework task without a deadline", async () => {
@@ -443,7 +430,6 @@ describe("HomeworkEditor", () => {
       <HomeworkEditor
         open
         lessons={testLessons}
-        initialMode="assistant"
         onClose={jest.fn()}
         onSave={jest.fn()}
         onParse={onParse}
@@ -451,13 +437,14 @@ describe("HomeworkEditor", () => {
     );
 
     await user.type(
-      screen.getByLabelText("Текст для разбора"),
+      screen.getByLabelText("Описание задания"),
       "по матану решить номера 12–18",
     );
-    const parseButton = screen.getByRole("button", { name: /Разобрать текст/i });
+    const parseButton = screen.getByRole("button", { name: /Улучшить с AI/i });
     await user.click(parseButton);
 
     expect(parseButton).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Анализируем/i })).toBeInTheDocument();
     expect(onParse).toHaveBeenCalledTimes(1);
 
     resolveParse?.({
@@ -467,7 +454,7 @@ describe("HomeworkEditor", () => {
       subgroup: null,
     });
     expect(
-      await screen.findByRole("heading", { name: "Предпросмотр черновика" }),
+      await screen.findByText(/Поля заполнены и текст улучшен AI/i),
     ).toBeInTheDocument();
   });
 });

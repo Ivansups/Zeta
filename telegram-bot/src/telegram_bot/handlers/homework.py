@@ -20,17 +20,21 @@ from telegram_bot.states import HomeworkDraftStates
 
 logger = logging.getLogger(__name__)
 
-HOMEWORK_ROLES = {"elder", "helper"}
 HOMEWORK_TEXT_PATTERN = r"(?i)^дз(?:\s|:|$)"
-EXPIRED_MESSAGE = "⌛ Черновик истёк. Отправь ДЗ заново."
-STALE_MESSAGE = "Черновик устарел. Создай новый."
-UNAVAILABLE_MESSAGE = "Сервис Zeta недоступен. Попробуй позже."
+EXPIRED_MESSAGE = (
+    "⌛ <b>Время черновика вышло</b>\n\nОтправь задание заново, когда будешь готов."  # noqa: RUF001
+)
+STALE_MESSAGE = "Этот черновик уже неактуален. Отправь ДЗ заново."
+UNAVAILABLE_MESSAGE = (
+    "🔌 <b>Сервис Zeta временно недоступен</b>\n\n"
+    "Уже чиним связь — попробуй повторить чуть позже."
+)
 
 router = Router(name="homework")
 _background_tasks: set[asyncio.Task[None]] = set()
 
 
-async def _ensure_can_manage(message: Message, backend: BackendClient) -> bool:
+async def _ensure_registered_user(message: Message, backend: BackendClient) -> bool:
     user = message.from_user
     if user is None:
         await message.answer("Пользователь не определён.")
@@ -42,16 +46,23 @@ async def _ensure_can_manage(message: Message, backend: BackendClient) -> bool:
             await message.answer(CLOSED_BETA_MESSAGE)
         elif err.status_code == 404:
             await message.answer(
-                "Ты не привязан к группе. Сначала войди в Zeta через веб-версию."
+                "👋 <b>Аккаунт ещё не привязан к группе</b>\n\n"
+                "Открой веб-версию Zeta через /start, чтобы войти и выбрать группу."
             )
         else:
-            await message.answer("Проверить права сейчас нельзя. Попробуй позже.")
+            await message.answer(
+                "😔 Не получилось проверить профиль. Попробуй чуть позже."  # noqa: RUF001
+            )
         return False
     except BackendClientError:
         await message.answer(UNAVAILABLE_MESSAGE)
         return False
-    if bot_user.role not in HOMEWORK_ROLES:
-        await message.answer("Создавать ДЗ могут только староста и зам старосты.")
+    if bot_user.role == "guest" or not bot_user.group_id:
+        await message.answer(
+            "👋 <b>Сначала нужна привязка к группе</b>\n\n"
+            "Открой Zeta через /start и выбери свою учебную группу — "
+            "после этого я смогу распознавать предметы и преподавателей."
+        )
         return False
     return True
 
@@ -127,9 +138,23 @@ async def _handle_homework_text(
     except BackendAPIError as err:
         await state.clear()
         logger.warning("Failed to parse homework draft: %s", err)
-        await message.answer(
-            "Разобрать ДЗ не получилось. Проверь предмет и дату и попробуй ещё раз."
-        )
+        if err.status_code in {400, 404}:
+            await message.answer(
+                "👋 <b>Сначала нужна привязка к группе</b>\n\n"
+                "Открой веб-версию Zeta через /start и выбери свою учебную группу — "
+                "после этого я смогу распознавать предметы и преподавателей."
+            )
+        elif err.status_code == 429:
+            await message.answer(
+                "⏳ <b>Слишком много запросов</b>\n\n"
+                "Подожди минутку и отправь ДЗ снова."
+            )
+        else:
+            await message.answer(
+                "🤔 <b>Не получилось разобрать задание</b>\n\n"  # noqa: RUF001
+                "Уточни предмет или фамилию преподавателя и суть задачи, например:\n"
+                "<code>ДЗ матан: номера 12-18 к четвергу</code>"
+            )
         return
     except BackendClientError:
         await state.clear()
@@ -138,7 +163,11 @@ async def _handle_homework_text(
     await _show_draft(message, state, draft, settings, bot)
 
 
-@router.message(StateFilter(HomeworkDraftStates.editing), F.text)
+@router.message(
+    StateFilter(HomeworkDraftStates.editing),
+    F.text,
+    ~F.text.startswith("/"),
+)
 async def edit_text_handler(
     message: Message,
     state: FSMContext,
@@ -159,7 +188,7 @@ async def homework_text_handler(
     bot: Bot,
 ) -> None:
     """Parse a message that starts with "ДЗ" into a draft."""
-    if not await _ensure_can_manage(message, backend_client):
+    if not await _ensure_registered_user(message, backend_client):
         return
     await _handle_homework_text(message, state, backend_client, settings, bot)
 
@@ -195,13 +224,20 @@ async def draft_callback_handler(
         return
 
     if action == "cancel":
+        try:
+            await backend_client.cancel_homework_draft(user.id, draft_id)
+        except (BackendAPIError, BackendClientError) as err:
+            logger.warning("Failed to cancel draft %s on backend: %s", draft_id, err)
         await state.clear()
         await message.edit_text("❌ Черновик отменён.")
         await callback.answer("Отменено")
         return
     if action == "edit":
         await state.set_state(HomeworkDraftStates.editing)
-        await message.edit_text("✏️ Отправь исправленный текст ДЗ одним сообщением.")
+        await message.edit_text(
+            "✏️ Отправь новый текст ДЗ одним сообщением — "
+            "я заново разберу предмет и срок сдачи."
+        )
         await callback.answer()
         return
     if action == "confirm":

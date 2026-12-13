@@ -66,6 +66,7 @@ class BackendClient:
     ) -> None:
         """Initialize backend client with base URL, timeout, and secret."""
         self._base_url = base_url.rstrip("/")
+        self._timeout = timeout
         headers = {}
         if internal_secret:
             headers["X-Internal-Secret"] = internal_secret
@@ -124,10 +125,20 @@ class BackendClient:
             raise BackendClientError(f"Backend GET {path} failed: {err}") from err
 
     async def _post_json(
-        self, path: str, payload: Mapping[str, object]
+        self,
+        path: str,
+        payload: Mapping[str, object],
+        request_timeout: float | None = None,
     ) -> dict[str, Any]:
+        effective_timeout = (
+            request_timeout if request_timeout is not None else self._timeout
+        )
         try:
-            response = await self._client.post(path, json=payload)
+            response = await self._client.post(
+                path,
+                json=payload,
+                timeout=effective_timeout,
+            )
         except httpx.HTTPError as err:
             logger.error("POST request to %s failed: %s", path, err)
             raise BackendClientError(f"Backend POST {path} failed: {err}") from err
@@ -195,10 +206,19 @@ class BackendClient:
         )
         return _validate_payload(ConfirmedHomework, payload, "/homework/confirm-draft")
 
+    async def cancel_homework_draft(self, telegram_id: int, draft_id: str) -> None:
+        """Cancel and remove a previously parsed homework draft."""
+        await self._post_json(
+            "/homework/cancel-draft",
+            {"telegram_id": telegram_id, "draft_id": draft_id},
+        )
+
     async def ask_question(self, telegram_id: int, question: str) -> AskResponse:
         """Ask the LLM a question scoped to the user's group and subgroup."""
         payload = await self._post_json(
-            "/llm/ask", {"telegram_id": telegram_id, "question": question}
+            "/llm/ask",
+            {"telegram_id": telegram_id, "question": question},
+            request_timeout=max(self._timeout, 35.0),
         )
         return _validate_payload(AskResponse, payload, "/llm/ask")
 

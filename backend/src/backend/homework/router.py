@@ -1,15 +1,23 @@
 """FastAPI router for homework endpoints."""
 
+import logging
+import time
 import uuid
-from datetime import datetime
+from collections import deque
+from datetime import UTC, date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.auth.dependencies import get_current_user, verify_internal_api_secret
+from backend.auth.dependencies import (
+    get_current_user,
+    get_settings,
+    verify_internal_api_secret,
+)
 from backend.auth.models import User
+from backend.config import Settings
 from backend.db.session import get_session
 from backend.homework.models import Homework
 from backend.homework.schemas import (
@@ -20,6 +28,7 @@ from backend.homework.schemas import (
     HomeworkConfirmRequest,
     HomeworkCreate,
     HomeworkDraftResponse,
+    HomeworkLLMParsed,
     HomeworkModerateRequest,
     HomeworkParsePreview,
     HomeworkParsePreviewRequest,
@@ -30,6 +39,30 @@ from backend.homework.schemas import (
     HomeworkUpdate,
 )
 from backend.homework.service import HomeworkService
+from backend.llm.client import LangChainLLMClient
+from backend.llm.prompts import build_homework_parse_prompt
+from backend.schedule.db_models import SchedulePair
+
+logger = logging.getLogger(__name__)
+
+PARSE_RATE_LIMIT_MAX = 20
+PARSE_RATE_LIMIT_WINDOW_SEC = 60.0
+_parse_rate_buckets: dict[uuid.UUID, deque[float]] = {}
+
+
+def _check_parse_rate_limit(user_id: uuid.UUID) -> None:
+    """Reject excessive /homework/parse calls per user in a 60s window."""
+    now = time.monotonic()
+    bucket = _parse_rate_buckets.setdefault(user_id, deque())
+    while bucket and now - bucket[0] >= PARSE_RATE_LIMIT_WINDOW_SEC:
+        bucket.popleft()
+    if len(bucket) >= PARSE_RATE_LIMIT_MAX:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many requests, please wait a moment",
+        )
+    bucket.append(now)
+
 
 router = APIRouter(prefix="/homework", tags=["homework"])
 
@@ -110,16 +143,99 @@ async def list_homeworks(
     return [_map_homework_to_read(hw, current_user_id=current_user.id) for hw in items]
 
 
+async def _parse_homework_with_llm(
+    text: str,
+    user: User,
+    session: AsyncSession,
+    settings: Settings,
+    service: HomeworkService,
+) -> HomeworkParsePreview:
+    """Analyze and fine-tune homework text via LLM, falling back to regex."""
+    if settings.llm_api_key and settings.llm_api_key.get_secret_value().strip():
+        try:
+            subjects: list[str] = []
+            schedule_lines: list[str] = []
+            if user.group_id is not None:
+                pair_stmt = select(SchedulePair).where(
+                    SchedulePair.group_id == user.group_id
+                )
+                pair_res = await session.execute(pair_stmt)
+                raw_items = pair_res.scalars().all()
+                seen_lines: set[str] = set()
+                for item in raw_items:
+                    if isinstance(item, str):
+                        subjects.append(item)
+                        continue
+                    subjects.append(item.subject)
+                    sub_label = (
+                        f"Подгруппа {item.subgroup}" if item.subgroup else "Вся группа"
+                    )
+                    teacher_label = item.teacher or "преподаватель не указан"
+                    line = (
+                        f"{item.day_of_week} {item.start_time} | "
+                        f"{item.subject} | {teacher_label} | {sub_label}"
+                    )
+                    if line not in seen_lines:
+                        seen_lines.add(line)
+                        schedule_lines.append(line)
+
+            today_iso = datetime.now(UTC).date().isoformat()
+            prompt = build_homework_parse_prompt(
+                raw_text=text,
+                today_iso=today_iso,
+                subjects=subjects,
+                schedule_lines=schedule_lines,
+            )
+            llm_client = LangChainLLMClient.from_settings(settings)
+            parsed = await llm_client.complete_structured(prompt, HomeworkLLMParsed)
+
+            deadline_dt: datetime | None = None
+            if parsed.deadline_date:
+                try:
+                    deadline_dt = datetime.combine(
+                        date.fromisoformat(parsed.deadline_date[:10]),
+                        datetime.min.time(),
+                        tzinfo=UTC,
+                    )
+                except ValueError:
+                    deadline_dt = None
+
+            return HomeworkParsePreview(
+                subject=parsed.subject.strip(),
+                description=parsed.description.strip() or text,
+                deadline=deadline_dt,
+                subgroup=parsed.subgroup,
+            )
+        except Exception as err:
+            logger.warning("LLM homework parse failed, falling back to regex: %s", err)
+
+    return service.parse_preview(text)
+
+
 @router.post("/parse", response_model=HomeworkParsePreview)
 async def parse_homework_for_web(
     payload: HomeworkParsePreviewRequest,
     current_user: Annotated[User, Depends(get_current_user)],
     session: Annotated[AsyncSession, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> HomeworkParsePreview:
-    """Parse free-form text for the web editor without persisting a draft."""
+    """Analyze and fine-tune free-form homework text via LLM with regex fallback."""
+    text = payload.text.strip()
+    if not text:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Homework text must not be empty",
+        )
+    _check_parse_rate_limit(current_user.id)
+
     service = HomeworkService(session=session)
-    await service.require_manager_group(current_user)
-    return service.parse_preview(payload.text)
+    return await _parse_homework_with_llm(
+        text=text,
+        user=current_user,
+        session=session,
+        settings=settings,
+        service=service,
+    )
 
 
 @router.get("/{homework_id}", response_model=HomeworkRead)
@@ -242,9 +358,16 @@ async def delete_homework(
 async def parse_homework_from_text(
     payload: HomeworkParseRequest,
     session: Annotated[AsyncSession, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
     _: Annotated[None, Depends(verify_internal_api_secret)],
 ) -> HomeworkDraftResponse:
-    """Parse unstructured homework text from Telegram Bot."""
+    """Parse unstructured homework text from Telegram Bot using LLM."""
+    text = payload.text.strip()
+    if not text:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Homework text must not be empty",
+        )
     stmt = select(User).where(User.telegram_id == payload.telegram_id)
     res = await session.execute(stmt)
     user = res.scalar_one_or_none()
@@ -253,8 +376,21 @@ async def parse_homework_from_text(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="User not registered in Zeta",
         )
+    if not user.group_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="User has no group assigned",
+        )
+    _check_parse_rate_limit(user.id)
     service = HomeworkService(session=session)
-    return await service.parse_text_to_draft(text=payload.text, user=user)
+    preview = await _parse_homework_with_llm(
+        text=text,
+        user=user,
+        session=session,
+        settings=settings,
+        service=service,
+    )
+    return await service.parse_text_to_draft(text=text, user=user, preview=preview)
 
 
 @router.post("/confirm-draft", response_model=ConfirmedHomeworkResponse)
@@ -271,6 +407,11 @@ async def confirm_homework_draft(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="User not registered in Zeta",
+        )
+    if not user.group_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="User has no group assigned",
         )
     service = HomeworkService(session=session)
     return await service.confirm_draft(user=user, draft_id=payload.draft_id)
@@ -290,6 +431,11 @@ async def cancel_homework_draft(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="User not registered in Zeta",
+        )
+    if not user.group_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="User has no group assigned",
         )
     service = HomeworkService(session=session)
     await service.cancel_draft(user=user, draft_id=payload.draft_id)

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { api } from "@/lib/api";
@@ -8,11 +8,25 @@ import { TelegramMiniApp } from "./telegram-mini-app";
 import { apiPair, apiUser } from "@/lib/test-fixtures";
 
 jest.mock("@/lib/api", () => ({
+  markSessionActive: () => {
+    document.cookie = "zeta-session=1; path=/";
+  },
   api: {
     getWeekSchedule: jest.fn(),
     getHomeworks: jest.fn(),
     getMe: jest.fn(),
+    createHomework: jest.fn(),
+    updateHomework: jest.fn(),
+    deleteHomework: jest.fn(),
+    moderateHomework: jest.fn(),
+    createSchedulePair: jest.fn(),
+    updateSchedulePair: jest.fn(),
+    deleteSchedulePair: jest.fn(),
   },
+}));
+
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }),
 }));
 
 const mockedApi = api as jest.Mocked<typeof api>;
@@ -401,5 +415,193 @@ describe("TelegramMiniApp", () => {
     expect(screen.getByText(/Причина: Задали другие номера/)).toBeInTheDocument();
     expect(screen.getByText("На модерации")).toBeInTheDocument();
     expect(screen.queryByText("Домашнее задание")).not.toBeInTheDocument();
+  });
+
+  it("navigates across week boundaries when stepping past Sunday or Monday", async () => {
+    installTelegramWebApp();
+    mockAuthFetch();
+    const user = userEvent.setup();
+
+    render(<TelegramMiniApp />);
+    await screen.findByRole("heading", { name: "Расписание" });
+
+    const sundayBtn = screen.getByRole("button", { name: /^Воскресенье,/ });
+    await user.click(sundayBtn);
+
+    const nextBtn = screen.getByRole("button", { name: "Следующий день" });
+    expect(nextBtn).not.toBeDisabled();
+    await user.click(nextBtn);
+
+    const nextMonday = addDays(new Date(), -((new Date().getDay() + 6) % 7) + 7);
+    expect(
+      screen.getByRole("button", { name: `Понедельник, ${formatDayCaption(nextMonday)}` }),
+    ).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("uses .tg-lessons and .tg-empty classes and shows lesson skeletons while loading", async () => {
+    installTelegramWebApp();
+    mockAuthFetch();
+    let resolveSchedule!: (value: ReturnType<typeof apiPair>[]) => void;
+    mockedApi.getWeekSchedule.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveSchedule = resolve;
+        }),
+    );
+
+    const { container } = render(<TelegramMiniApp />);
+    expect(screen.getByTestId("tg-skeleton-lessons")).toBeInTheDocument();
+
+    await waitFor(() => expect(resolveSchedule).toBeDefined());
+    resolveSchedule([]);
+    expect(await screen.findByText("На этот день занятий не запланировано")).toBeInTheDocument();
+    expect(container.querySelector(".tg-lessons")).toBeInTheDocument();
+    expect(container.querySelector(".tg-empty")).toBeInTheDocument();
+    expect(container.querySelector(".tg-empty-state")).not.toBeInTheDocument();
+    expect(container.querySelector(".cards-stack")).not.toBeInTheDocument();
+  });
+
+  it("lets a student add homework and filter by parity and subgroup", async () => {
+    installTelegramWebApp();
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        access_token: "tok",
+        user: { display_name: "Студент", role: "student", group_id: "group-1", subgroup_number: 1 },
+      }),
+    } as Response);
+    mockedApi.getWeekSchedule.mockResolvedValue([
+      apiPair({
+        id: "pair-num",
+        subject: "Числитель предмет",
+        day_of_week: currentDayName(new Date()),
+        week_parity: "numerator",
+        subgroup: 1,
+      }),
+      apiPair({
+        id: "pair-den",
+        subject: "Знаменатель предмет",
+        day_of_week: currentDayName(new Date()),
+        week_parity: "denominator",
+        subgroup: 2,
+      }),
+    ]);
+    mockedApi.createHomework.mockResolvedValue({
+      id: "hw-1",
+      group_id: "group-1",
+      title: "Личная заметка",
+      description: "Сделать лабораторную",
+      is_personal: true,
+      deadline: null,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+
+    const user = userEvent.setup();
+    render(<TelegramMiniApp />);
+
+    await screen.findByRole("heading", { name: "Расписание" });
+
+    await user.click(
+      within(screen.getByRole("group", { name: "Чётность недели" })).getByRole(
+        "button",
+        { name: "Все" },
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "Подгруппа 2" }));
+    expect(screen.getByText("Знаменатель предмет")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Добавить ДЗ" }));
+    await user.click(screen.getByLabelText("Без дедлайна"));
+    await user.type(screen.getByLabelText("Описание задания"), "Сделать лабораторную");
+    await user.click(screen.getByRole("button", { name: "Сохранить ДЗ" }));
+    expect(mockedApi.createHomework).toHaveBeenCalled();
+  });
+
+  it("shows OnboardingCard when authenticated user has group_id: null", async () => {
+    installTelegramWebApp();
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        access_token: "tok",
+        user: { display_name: "Новичок", role: "student", group_id: null },
+      }),
+    } as Response);
+
+    render(<TelegramMiniApp />);
+    expect(await screen.findByText(/Настройте учебную группу/i)).toBeInTheDocument();
+  });
+
+  it("allows elder to open pair editor and moderation modal", async () => {
+    installTelegramWebApp();
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        access_token: "tok",
+        user: { display_name: "Староста", role: "elder", group_id: "group-1" },
+      }),
+    } as Response);
+    mockedApi.getWeekSchedule.mockResolvedValue([
+      apiPair({
+        id: "pair-1",
+        subject: "Алгоритмы",
+        day_of_week: currentDayName(new Date()),
+        week_parity: "all",
+      }),
+    ]);
+    mockedApi.getHomeworks.mockResolvedValue([
+      {
+        id: "hw-pend",
+        group_id: "group-1",
+        schedule_pair_id: "pair-1",
+        title: "ДЗ на проверку",
+        description: "Решить 3 задачи",
+        subject: "Алгоритмы",
+        deadline: null,
+        is_personal: false,
+        status: "pending_approval",
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+    ]);
+
+    const user = userEvent.setup();
+    render(<TelegramMiniApp />);
+
+    await screen.findByText("Алгоритмы");
+    expect(screen.getByRole("button", { name: "Добавить пару" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Проверить" }));
+    expect(screen.getByRole("button", { name: /Одобрить/i })).toBeInTheDocument();
+  });
+
+  it("marks session active and shows failed invite notice even when group_id is null", async () => {
+    window.history.replaceState({}, "", "/tg-app?invite=expired");
+    installTelegramWebApp("init=1");
+    let calls = 0;
+    global.fetch = jest.fn().mockImplementation(async () => {
+      calls += 1;
+      if (calls === 1) {
+        return {
+          ok: false,
+          status: 400,
+          json: async () => ({ detail: "Приглашение истекло" }),
+        } as Response;
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          access_token: "tok",
+          user: { display_name: "Новичок", role: "student", group_id: null },
+        }),
+      } as Response;
+    });
+
+    render(<TelegramMiniApp />);
+
+    expect(
+      await screen.findByText(/Приглашение не применено: Приглашение истекло/i),
+    ).toBeInTheDocument();
+    expect(document.cookie).toContain("zeta-session=1");
   });
 });

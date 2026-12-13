@@ -11,6 +11,7 @@ from backend.config import Settings
 ModelT = TypeVar("ModelT", bound=BaseModel)
 
 MAX_ATTEMPTS = 3
+DEFAULT_MAX_TOKENS = 1024
 
 
 @runtime_checkable
@@ -46,6 +47,7 @@ class LangChainLLMClient:
                 base_url=settings.llm_base_url,
                 model=settings.llm_model,
                 timeout=settings.llm_timeout,
+                max_tokens=DEFAULT_MAX_TOKENS,
                 temperature=0.0,
             )
         )
@@ -56,7 +58,7 @@ class LangChainLLMClient:
             schema, method="json_schema", strict=True
         ).with_retry(
             stop_after_attempt=MAX_ATTEMPTS,
-            wait_exponential_jitter=False,
+            wait_exponential_jitter=True,
         )
         result = await chain.ainvoke(prompt)
         if not isinstance(result, schema):
@@ -67,7 +69,11 @@ class LangChainLLMClient:
 
     async def ainvoke_text(self, prompt: str) -> str:
         """Invoke underlying chat model and return raw string answer."""
-        response = await self._chat_model.ainvoke(prompt)
+        runnable = self._chat_model.with_retry(
+            stop_after_attempt=MAX_ATTEMPTS,
+            wait_exponential_jitter=True,
+        )
+        response = await runnable.ainvoke(prompt)
         content = getattr(response, "content", "")
         if isinstance(content, str):
             return content

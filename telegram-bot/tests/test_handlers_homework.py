@@ -82,7 +82,7 @@ def message() -> MagicMock:
 def backend() -> MagicMock:
     client = MagicMock(spec=BackendClient)
     client.get_telegram_user = AsyncMock(
-        return_value=BotUser(telegram_id=42, role="elder")
+        return_value=BotUser(telegram_id=42, role="elder", group_id="group-1")
     )
     client.parse_homework_draft = AsyncMock(
         return_value=HomeworkDraft(
@@ -99,8 +99,10 @@ def backend() -> MagicMock:
             subject="Матан",
             description="Номер 12",
             pair_number=2,
+            status="approved",
         )
     )
+    client.cancel_homework_draft = AsyncMock()
     return client
 
 
@@ -135,7 +137,7 @@ async def test_homework_text_handler_shows_draft_card(
     )
     message.answer.assert_awaited_once()
     text = message.answer.call_args.args[0]
-    assert "Черновик" in text
+    assert "Предпросмотр" in text
     assert "Матан" in text
     markup = message.answer.call_args.kwargs["reply_markup"]
     assert isinstance(markup, InlineKeyboardMarkup)
@@ -148,13 +150,37 @@ async def test_homework_text_handler_shows_draft_card(
     assert state.data["expires_at"] > 0
 
 
-async def test_homework_text_handler_rejects_student(
+async def test_homework_text_handler_allows_student(
     message: MagicMock,
     backend: MagicMock,
     settings: Settings,
     bot: MagicMock,
 ) -> None:
-    backend.get_telegram_user.return_value = BotUser(telegram_id=42, role="student")
+    backend.get_telegram_user.return_value = BotUser(
+        telegram_id=42, role="student", group_id="group-1"
+    )
+    state = FakeState()
+
+    await homework_text_handler(
+        message, cast(FSMContext, state), cast(BackendClient, backend), settings, bot
+    )
+
+    backend.parse_homework_draft.assert_awaited_once_with(42, message.text)
+    assert state.state == HomeworkDraftStates.waiting_for_confirmation.state
+    markup = message.answer.call_args.kwargs["reply_markup"]
+    labels = [btn.text for row in markup.inline_keyboard for btn in row]
+    assert any("Переписать" in label for label in labels)
+
+
+async def test_homework_text_handler_rejects_guest_or_missing_group(
+    message: MagicMock,
+    backend: MagicMock,
+    settings: Settings,
+    bot: MagicMock,
+) -> None:
+    backend.get_telegram_user.return_value = BotUser(
+        telegram_id=42, role="guest", group_id=None
+    )
     state = FakeState()
 
     await homework_text_handler(
@@ -162,8 +188,7 @@ async def test_homework_text_handler_rejects_student(
     )
 
     backend.parse_homework_draft.assert_not_awaited()
-    text = message.answer.call_args.args[0]
-    assert "староста" in text or "зам старосты" in text
+    assert "привязка к группе" in message.answer.call_args.args[0].lower()
     assert state.state is None
 
 
@@ -233,8 +258,38 @@ async def test_draft_callback_cancel_does_not_save(
     )
 
     backend.confirm_homework_draft.assert_not_awaited()
+    backend.cancel_homework_draft.assert_awaited_once_with(42, "draft-1")
     assert state.state is None
     assert "отмен" in message.edit_text.call_args.args[0]
+
+
+async def test_draft_callback_confirm_shows_moderation_notice_for_pending(
+    message: MagicMock,
+    backend: MagicMock,
+) -> None:
+    backend.confirm_homework_draft.return_value = ConfirmedHomework(
+        id="hw-2",
+        subject="Матан",
+        description="Номер 12",
+        status="pending",
+    )
+    state = FakeState()
+    state.state = HomeworkDraftStates.waiting_for_confirmation.state
+    state.data = {
+        "draft": {"draft_id": "draft-1"},
+        "expires_at": 10_000_000_000.0,
+    }
+    callback = MagicMock()
+    callback.data = "draft:confirm:draft-1"
+    callback.from_user = message.from_user
+    callback.message = message
+    callback.answer = AsyncMock()
+
+    await draft_callback_handler(
+        callback, cast(FSMContext, state), cast(BackendClient, backend)
+    )
+
+    assert "модерац" in message.edit_text.call_args.args[0].lower()
 
 
 async def test_draft_callback_edit_switches_to_editing(
@@ -258,7 +313,7 @@ async def test_draft_callback_edit_switches_to_editing(
     )
 
     assert state.state == HomeworkDraftStates.editing.state
-    assert "исправлен" in message.edit_text.call_args.args[0]
+    assert "новый текст" in message.edit_text.call_args.args[0]
 
 
 async def test_edit_text_handler_reparses_draft(
@@ -301,7 +356,7 @@ async def test_draft_callback_expired_clears_state(
 
     backend.confirm_homework_draft.assert_not_awaited()
     assert state.state is None
-    assert "истёк" in message.edit_text.call_args.args[0]
+    assert "Время черновика вышло" in message.edit_text.call_args.args[0]
 
 
 async def test_draft_callback_ignores_unknown_draft(
@@ -325,7 +380,7 @@ async def test_draft_callback_ignores_unknown_draft(
     )
 
     backend.confirm_homework_draft.assert_not_awaited()
-    assert "устарел" in callback.answer.call_args.args[0]
+    assert "неактуален" in callback.answer.call_args.args[0]
 
 
 async def test_draft_callback_backend_error_is_reported(

@@ -1,8 +1,12 @@
 """LLM fallback service for resolving complex or non-standard schedule cells."""
 
+import logging
+
 from backend.llm.client import LLMClientProtocol
 from backend.schedule.models import LessonCellData, LessonCellExtraction
 from backend.schedule.prompts import build_schedule_cell_prompt
+
+logger = logging.getLogger(__name__)
 
 
 class LLMFallbackService:
@@ -20,7 +24,8 @@ class LLMFallbackService:
             data = await self.client.complete_structured(
                 build_schedule_cell_prompt(raw_text), LessonCellExtraction
             )
-        except Exception:
+        except Exception as err:
+            logger.warning("LLM fallback failed for schedule cell: %s", err)
             return None
 
         subject = data.subject.strip()

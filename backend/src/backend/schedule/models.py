@@ -33,15 +33,20 @@ class LessonCellExtraction(BaseModel):
 
     subject: str = Field(description="Название предмета", max_length=512)
     subject_id: str | None = Field(
-        default=None, description="Числовой идентификатор предмета или null"
+        default=None,
+        description="Числовой идентификатор предмета или null",
+        max_length=64,
     )
-    teacher: str | None = Field(default=None, description="ФИО преподавателя или null")
+    teacher: str | None = Field(
+        default=None, description="ФИО преподавателя или null", max_length=256
+    )
     teacher_title: str | None = Field(
         default=None,
         description="Должность: ст.преп./доц./проф./асс. или null",
+        max_length=64,
     )
     room: str | None = Field(
-        default=None, description="Номер аудитории, 'ДО' или 'ВУЦ'"
+        default=None, description="Номер аудитории, 'ДО' или 'ВУЦ'", max_length=64
     )
     is_online: bool = Field(default=False, description="Признак дистанционного формата")
     lesson_type: LessonType = Field(
@@ -49,7 +54,9 @@ class LessonCellExtraction(BaseModel):
         description="Тип занятия: lecture, practice, lab, seminar или other",
     )
     notes: list[str] = Field(
-        default_factory=list, description="Служебные пометки, например ['ДО', 'ВУЦ']"
+        default_factory=list,
+        description="Служебные пометки, например ['ДО', 'ВУЦ']",
+        max_length=16,
     )
 
 

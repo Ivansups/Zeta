@@ -20,6 +20,12 @@ class QuestionThrottle:
     def allow(self, user_id: int) -> bool:
         """Return True when the user may ask a new question now."""
         now = self._clock()
+        if len(self._last_request) > 1000:
+            self._last_request = {
+                uid: ts
+                for uid, ts in self._last_request.items()
+                if now - ts < self._interval
+            }
         last = self._last_request.get(user_id)
         if last is not None and now - last < self._interval:
             return False
