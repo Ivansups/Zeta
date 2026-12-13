@@ -3159,6 +3159,17 @@ textarea.input-text {
   }
 }
 
+.you-badge {
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: var(--radius-full);
+  background: var(--accent-blue-soft);
+  color: var(--accent-blue);
+  font-size: 11px;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
 .role-badge {
   display: inline-flex;
   min-height: 28px;
@@ -3359,6 +3370,7 @@ textarea.input-text {
   gap: 8px;
   margin-bottom: 12px;
 }
+
 
 .tg-actions-bar {
   display: flex;

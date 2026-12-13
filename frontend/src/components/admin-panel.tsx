@@ -613,6 +613,7 @@ export function AdminPanel(): React.JSX.Element {
           <StudentsList
             students={students}
             studentRoles={studentRoles}
+            currentUserId={currentUser?.id}
             onMakeHead={handleMakeHead}
             onSetRole={handleSetRole}
           />
