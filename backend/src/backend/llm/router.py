@@ -21,6 +21,7 @@ from backend.db.session import get_session
 from backend.homework.models import Homework
 from backend.llm.client import LangChainLLMClient
 from backend.llm.prompts import build_student_qa_prompt
+from backend.schedule.db_models import SchedulePair
 
 logger = logging.getLogger(__name__)
 
@@ -158,8 +159,35 @@ async def ask_llm(
                 else "Нет актуальных домашних заданий."
             )
 
+            pair_stmt = select(SchedulePair).where(
+                SchedulePair.group_id == user.group_id
+            )
+            pair_res = await session.execute(pair_stmt)
+            schedule_pairs = pair_res.scalars().all()
+            schedule_lines: list[str] = []
+            for pair in schedule_pairs:
+                if not hasattr(pair, "subject"):
+                    continue
+                if (
+                    user.subgroup_number is not None
+                    and pair.subgroup is not None
+                    and pair.subgroup != user.subgroup_number
+                ):
+                    continue
+                teacher_str = f" · {pair.teacher}" if pair.teacher else ""
+                room_str = f" ({pair.room})" if pair.room else ""
+                schedule_lines.append(
+                    f"- {pair.day_of_week} {pair.start_time}: "
+                    f"{pair.subject}{teacher_str}{room_str}"
+                )
+            schedule_context = (
+                "\n".join(schedule_lines[:50]) if schedule_lines else None
+            )
+
             prompt = build_student_qa_prompt(
-                question=payload.question, context=hw_context
+                question=question,
+                context=hw_context,
+                schedule_context=schedule_context,
             )
             llm_answer = await llm_client.ainvoke_text(prompt)
             return AskResponse(answer=llm_answer.strip(), items=items)

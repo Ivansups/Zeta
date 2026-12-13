@@ -58,7 +58,8 @@ async def _answer_question(
         return
     if not question_throttle.allow(user.id):
         await message.answer(
-            "⏳ Слишком часто. Подожди немного перед следующим вопросом."
+            "⏳ <b>Чуть помедленнее</b>\n\n"
+            "Дай мне пару секунд передохнуть перед следующим вопросом."
         )
         return
     await bot.send_chat_action(chat_id=message.chat.id, action=ChatAction.TYPING)
@@ -70,14 +71,24 @@ async def _answer_question(
             await message.answer(CLOSED_BETA_MESSAGE)
         elif err.status_code in {404, 409}:
             await message.answer(
-                "Твоя группа не найдена. Войди в Zeta через веб-версию, "
-                "чтобы привязать аккаунт."
+                "👋 <b>Аккаунт ещё не привязан к группе</b>\n\n"
+                "Открой веб-версию Zeta через /start, чтобы выбрать группу — "
+                "и я сразу смогу отвечать по вашим заданиям и расписанию."
+            )
+        elif err.status_code == 429:
+            await message.answer(
+                "⏳ <b>Слишком много запросов</b>\n\nПодожди минутку и повтори вопрос."  # noqa: RUF001
             )
         else:
-            await message.answer("Получить ответ не получилось. Попробуй позже.")
+            await message.answer(
+                "😔 Не получилось подготовить ответ. Попробуй чуть позже."  # noqa: RUF001
+            )
         return
     except BackendClientError:
-        await message.answer("Сервис Zeta недоступен. Попробуй позже.")
+        await message.answer(
+            "🔌 <b>Сервис Zeta временно недоступен</b>\n\n"
+            "Уже чиним связь — попробуй повторить запрос через минуту."
+        )
         return
     await message.answer(format_ask_response(response))
 
@@ -95,6 +106,7 @@ async def ask_command_handler(
     question = parts[1].strip() if len(parts) > 1 else ""
     if not question:
         await message.answer(
+            "💬 <b>Спроси меня о заданиях или расписании</b>\n\n"  # noqa: RUF001
             "Напиши вопрос после команды, например:\n"
             "<code>/ask Что задали по матану?</code>"
         )

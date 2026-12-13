@@ -118,7 +118,7 @@ class HomeworkRead(BaseModel):
 
 class HomeworkParseRequest(BaseModel):
     telegram_id: int
-    text: str
+    text: str = Field(..., min_length=1, max_length=2000)
 
 
 class HomeworkParsePreviewRequest(BaseModel):
@@ -185,6 +185,7 @@ class ConfirmedHomeworkResponse(BaseModel):
     deadline: datetime | None = None
     pair_number: int | None = None
     subgroup: int | None = None
+    status: str = "approved"
 
 
 class HomeworkCancelRequest(BaseModel):

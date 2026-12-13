@@ -8,6 +8,9 @@ import { TelegramMiniApp } from "./telegram-mini-app";
 import { apiPair, apiUser } from "@/lib/test-fixtures";
 
 jest.mock("@/lib/api", () => ({
+  markSessionActive: () => {
+    document.cookie = "zeta-session=1; path=/";
+  },
   api: {
     getWeekSchedule: jest.fn(),
     getHomeworks: jest.fn(),
@@ -570,5 +573,35 @@ describe("TelegramMiniApp", () => {
 
     await user.click(screen.getByRole("button", { name: "Проверить" }));
     expect(screen.getByRole("button", { name: /Одобрить/i })).toBeInTheDocument();
+  });
+
+  it("marks session active and shows failed invite notice even when group_id is null", async () => {
+    window.history.replaceState({}, "", "/tg-app?invite=expired");
+    installTelegramWebApp("init=1");
+    let calls = 0;
+    global.fetch = jest.fn().mockImplementation(async () => {
+      calls += 1;
+      if (calls === 1) {
+        return {
+          ok: false,
+          status: 400,
+          json: async () => ({ detail: "Приглашение истекло" }),
+        } as Response;
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          access_token: "tok",
+          user: { display_name: "Новичок", role: "student", group_id: null },
+        }),
+      } as Response;
+    });
+
+    render(<TelegramMiniApp />);
+
+    expect(
+      await screen.findByText(/Приглашение не применено: Приглашение истекло/i),
+    ).toBeInTheDocument();
+    expect(document.cookie).toContain("zeta-session=1");
   });
 });

@@ -113,7 +113,7 @@ async def test_question_handler_throttles_repeated_requests(
 
     backend.ask_question.assert_awaited_once()
     second_text = message.answer.call_args.args[0]
-    assert "Слишком часто" in second_text
+    assert "Чуть помедленнее" in second_text
 
 
 async def test_question_handler_reports_unbound_student(

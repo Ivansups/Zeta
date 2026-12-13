@@ -229,6 +229,13 @@ export type ApiInvitePreview = {
 
 const SESSION_MARKER_KEY = "zeta-session";
 
+/** Mark the client session as active so 401 responses trigger token refresh. */
+export function markSessionActive(): void {
+  if (typeof document !== "undefined") {
+    document.cookie = `${SESSION_MARKER_KEY}=1; path=/; SameSite=Lax`;
+  }
+}
+
 /** The auth cookies are httpOnly; the proxy mirrors them into this marker. */
 function hasSessionMarker(): boolean {
   return document.cookie

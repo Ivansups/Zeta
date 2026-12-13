@@ -12,6 +12,7 @@ import type { TouchEvent } from "react";
 
 import {
   api,
+  markSessionActive,
   type ApiHomework,
   type ApiSchedulePair,
   type ApiSchedulePairCreate,
@@ -296,18 +297,22 @@ export function TelegramMiniApp(): React.JSX.Element {
 
         const data = (await response.json()) as TelegramWebAppAuthResponse;
         if (!isMountedRef.current) return;
+        markSessionActive();
         setUserProfile(data.user ?? null);
         if (data.user?.subgroup_number === 1 || data.user?.subgroup_number === 2) {
           setSubgroupFilter(data.user.subgroup_number);
         }
         setStatus("ready");
 
+        if (inviteFailedMessage) {
+          setInviteNotice(`Приглашение не применено: ${inviteFailedMessage}`);
+        }
+
         if (data.user?.group_id === null) {
           return;
         }
 
         if (inviteFailedMessage) {
-          setInviteNotice(`Приглашение не применено: ${inviteFailedMessage}`);
           await loadLessons(data.user?.group_id, data.user?.subgroup_number);
         } else if (inviteToken) {
           const [me] = await Promise.all([
@@ -625,7 +630,12 @@ export function TelegramMiniApp(): React.JSX.Element {
           <span className="tg-app-user">{userName}</span>
         </header>
         <main className="tg-app-main">
-          <OnboardingCard />
+          {inviteNotice ? (
+            <div className="tg-invite-banner" role="status">
+              <span>{inviteNotice}</span>
+            </div>
+          ) : null}
+          <OnboardingCard redirectTo="/tg-app" />
         </main>
       </div>
     );

@@ -206,6 +206,13 @@ class BackendClient:
         )
         return _validate_payload(ConfirmedHomework, payload, "/homework/confirm-draft")
 
+    async def cancel_homework_draft(self, telegram_id: int, draft_id: str) -> None:
+        """Cancel and remove a previously parsed homework draft."""
+        await self._post_json(
+            "/homework/cancel-draft",
+            {"telegram_id": telegram_id, "draft_id": draft_id},
+        )
+
     async def ask_question(self, telegram_id: int, question: str) -> AskResponse:
         """Ask the LLM a question scoped to the user's group and subgroup."""
         payload = await self._post_json(
