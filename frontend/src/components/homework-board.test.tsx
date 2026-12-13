@@ -163,6 +163,19 @@ describe("HomeworkBoard", () => {
     });
   });
 
+  it("keeps the loading skeleton out of the summary line", async () => {
+    mockedApi.getHomeworks.mockReturnValue(new Promise(() => {}));
+
+    const { container } = render(<HomeworkBoard />, { wrapper: UserProvider });
+
+    await waitFor(() => {
+      expect(container.querySelector(".skeleton-kanban")).toBeInTheDocument();
+    });
+    const summary = container.querySelector(".homework-board-summary");
+    expect(summary?.querySelector(".skeleton-kanban")).toBeNull();
+    expect(summary?.querySelector(".skeleton-bar")).toBeInTheDocument();
+  });
+
   it("groups homeworks into overdue, today, tomorrow, later and backlog columns", async () => {
     render(<HomeworkBoard />, { wrapper: UserProvider });
 

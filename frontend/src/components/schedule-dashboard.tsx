@@ -832,7 +832,7 @@ export function ScheduleDashboard(): React.JSX.Element {
             </div>
 
             {!loaded ? (
-              <ScheduleSkeleton />
+              <ScheduleSkeleton withChrome={false} />
             ) : dayLessons.length === 0 ? (
               <div className="kanban-empty" style={{ textAlign: "center", padding: "32px 16px" }}>
                 <p>На этот день пар нет</p>

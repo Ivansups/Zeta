@@ -18,7 +18,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
 import { HomeworkDescription } from "@/components/homework-description";
-import { HomeworkSkeleton } from "@/components/ui/skeleton";
+import { HomeworkSkeleton, SkeletonBlock } from "@/components/ui/skeleton";
 import { HomeworkEditor } from "@/components/homework-editor";
 import { HomeworkView, type HomeworkViewData } from "@/components/homework-view";
 import {
@@ -837,8 +837,12 @@ export function HomeworkBoard(): React.JSX.Element {
 
       <div className="homework-board-summary">
         {!loaded ? (
-        <HomeworkSkeleton />
-      ) : viewMode === "timeline" ? (
+          <>
+            <SkeletonBlock className="skeleton-w-80 skeleton-h-sm" />
+            <span className="summary-dot" aria-hidden="true" />
+            <SkeletonBlock className="skeleton-w-140 skeleton-h-sm" />
+          </>
+        ) : viewMode === "timeline" ? (
           <>
             <span>{homeworksLabel(cards.length)}</span>
             <span className="summary-dot" aria-hidden="true" />

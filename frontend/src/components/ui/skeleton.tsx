@@ -1,6 +1,6 @@
 export type SkeletonRouteVariant = "schedule" | "homework" | "admin" | "settings";
 
-function SkeletonBlock({
+export function SkeletonBlock({
   className = "",
 }: {
   className?: string;
@@ -13,7 +13,12 @@ function SkeletonBlock({
   );
 }
 
-export function ScheduleSkeleton(): React.JSX.Element {
+export function ScheduleSkeleton({
+  withChrome = true,
+}: {
+  /** Route loading renders the toolbar and week strip itself; embedded loaders skip them. */
+  withChrome?: boolean;
+}): React.JSX.Element {
   return (
     <div
       className="skeleton-stack"
@@ -21,26 +26,30 @@ export function ScheduleSkeleton(): React.JSX.Element {
       aria-busy="true"
       aria-label="Загрузка расписания"
     >
-      <div className="skeleton-toolbar" aria-hidden="true">
-        <SkeletonBlock className="skeleton-w-140 skeleton-h-lg" />
-        <SkeletonBlock className="skeleton-w-120 skeleton-h-lg" />
-      </div>
-      <div className="skeleton-week-strip" aria-hidden="true">
-        {[0, 1, 2, 3, 4, 5, 6].map((day) => (
-          <SkeletonBlock className="skeleton-day-pill" key={day} />
-        ))}
-      </div>
+      {withChrome ? (
+        <>
+          <div className="skeleton-toolbar" aria-hidden="true">
+            <SkeletonBlock className="skeleton-w-140 skeleton-h-lg" />
+            <SkeletonBlock className="skeleton-w-120 skeleton-h-lg" />
+          </div>
+          <div className="skeleton-week-strip" aria-hidden="true">
+            {[0, 1, 2, 3, 4, 5, 6].map((day) => (
+              <SkeletonBlock className="skeleton-day-pill" key={day} />
+            ))}
+          </div>
+        </>
+      ) : null}
       {[0, 1, 2].map((idx) => (
         <div className="skeleton-card skeleton-lesson-card" key={idx}>
           <div className="skeleton-time-col">
-            <SkeletonBlock className="skeleton-w-56" />
-            <SkeletonBlock className="skeleton-w-40" />
+            <SkeletonBlock className="skeleton-w-56 skeleton-h-md" />
+            <SkeletonBlock className="skeleton-w-40 skeleton-h-sm" />
           </div>
           <div className="skeleton-main-col">
-            <SkeletonBlock className="skeleton-w-80 skeleton-h-sm" />
-            <SkeletonBlock className="skeleton-w-60p skeleton-h-lg" />
-            <SkeletonBlock className="skeleton-w-45p" />
-            <SkeletonBlock className="skeleton-w-60p skeleton-h-md" />
+            <SkeletonBlock className="skeleton-w-72 skeleton-h-sm" />
+            <SkeletonBlock className="skeleton-w-70p skeleton-h-lg" />
+            <SkeletonBlock className="skeleton-w-45p skeleton-h-sm" />
+            <SkeletonBlock className="skeleton-w-80 skeleton-h-md" />
           </div>
         </div>
       ))}
@@ -59,17 +68,25 @@ export function HomeworkSkeleton(): React.JSX.Element {
     >
       {[0, 1, 2, 3].map((colIdx) => (
         <div className="kanban-column skeleton-column" key={colIdx}>
-          <div className="skeleton-column-head">
-            <SkeletonBlock className="skeleton-w-96 skeleton-h-md" />
-            <SkeletonBlock className="skeleton-w-120" />
+          <div className="kanban-column-header">
+            <span className="skeleton-column-heading">
+              <SkeletonBlock className="skeleton-w-96 skeleton-h-md" />
+              <SkeletonBlock className="skeleton-w-120 skeleton-h-sm" />
+            </span>
+            <SkeletonBlock className="skeleton-badge" />
           </div>
-          {[0, 1].map((cardIdx) => (
-            <div className="skeleton-card skeleton-hw-card" key={cardIdx}>
-              <SkeletonBlock className="skeleton-w-72 skeleton-h-sm" />
-              <SkeletonBlock className="skeleton-w-85p skeleton-h-md" />
-              <SkeletonBlock className="skeleton-w-65p" />
-            </div>
-          ))}
+          <div className="kanban-card-list">
+            {[0, 1].map((cardIdx) => (
+              <div className="skeleton-card skeleton-hw-card" key={cardIdx}>
+                <div className="skeleton-hw-topline">
+                  <SkeletonBlock className="skeleton-w-40 skeleton-h-sm" />
+                  <SkeletonBlock className="skeleton-w-56 skeleton-h-sm" />
+                </div>
+                <SkeletonBlock className="skeleton-w-85p skeleton-h-md" />
+                <SkeletonBlock className="skeleton-w-65p skeleton-h-sm" />
+              </div>
+            ))}
+          </div>
         </div>
       ))}
     </div>

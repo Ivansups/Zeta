@@ -3649,6 +3649,11 @@ textarea.input-text {
   .page-header {
     flex-direction: column;
     gap: 14px;
+    /* The fixed profile avatar only overlaps the title block, not the actions. */
+    padding-right: 0;
+  }
+  .page-header > div:first-child {
+    padding-right: 52px;
   }
   .header-actions {
     width: 100%;
@@ -3986,6 +3991,7 @@ textarea.input-text {
 }
 
 .skeleton-day-pill {
+  width: 100%;
   height: 52px;
   border-radius: var(--radius-md);
 }
@@ -4000,9 +4006,10 @@ textarea.input-text {
 .skeleton-lesson-card {
   display: grid;
   grid-template-columns: 88px minmax(0, 1fr);
-  gap: 18px;
-  align-items: center;
-  min-height: 128px;
+  gap: 0;
+  align-items: stretch;
+  padding: 0;
+  overflow: hidden;
 }
 
 @media (max-width: 640px) {
@@ -4012,7 +4019,7 @@ textarea.input-text {
 
   .skeleton-lesson-card {
     grid-template-columns: 72px minmax(0, 1fr);
-    gap: 12px;
+    padding: 0;
   }
 }
 
@@ -4020,12 +4027,31 @@ textarea.input-text {
 .skeleton-main-col {
   display: flex;
   flex-direction: column;
+}
+
+.skeleton-time-col {
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 20px 10px;
+  background: color-mix(in srgb, var(--surface-muted) 40%, transparent);
+  border-right: 1px solid var(--border-soft);
+}
+
+.skeleton-main-col {
+  justify-content: center;
   gap: 8px;
+  padding: 18px 22px;
+}
+
+@media (max-width: 640px) {
+  .skeleton-main-col {
+    padding: 14px 16px;
+  }
 }
 
 .skeleton-hw-card,
-.skeleton-group-card,
-.skeleton-column-head {
+.skeleton-group-card {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -4034,6 +4060,31 @@ textarea.input-text {
 .skeleton-column {
   min-height: 220px;
   gap: 12px;
+}
+
+.skeleton-column-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.skeleton-badge {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+}
+
+.skeleton-hw-card {
+  padding: 16px;
+  border-radius: var(--radius-md);
+  gap: 8px;
+}
+
+.skeleton-hw-topline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .skeleton-header {
@@ -4095,6 +4146,7 @@ textarea.input-text {
 .skeleton-w-45p { width: 45%; }
 .skeleton-w-60p { width: 60%; }
 .skeleton-w-65p { width: 65%; }
+.skeleton-w-70p { width: 70%; }
 .skeleton-w-85p { width: 85%; }
 
 /* Root error fallback */
