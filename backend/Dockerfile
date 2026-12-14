@@ -33,3 +33,6 @@ EXPOSE 8000
 # Call the virtualenv binaries directly: `uv run` would resolve and install the
 # dev dependency group on every container start, which needs network access.
 CMD ["sh", "-c", ".venv/bin/alembic upgrade head && .venv/bin/uvicorn backend.main:app --host 0.0.0.0 --port 8000"]
+
+HEALTHCHECK --interval=5s --timeout=3s --start-period=10s --retries=15 \
+    CMD curl -sf http://localhost:8000/health | grep -q '"status":"ok"' || exit 1
